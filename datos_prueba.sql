@@ -35,6 +35,12 @@ INSERT INTO EspecialidadEntrenador (idEspecialidad, cedulaEntrenador, nivelCerti
 (3, 20123987, 'AVANZADO', '2022-05-12'),
 (4, 19654321, 'MASTER', '2019-08-30');
 
+-- 2.1 Personal Administrativo
+INSERT INTO Administrador (
+    cedulaAdmin, nombreAdmin, apellidoAdmin, telefonoAdmin, correoAdmin, cargo
+) VALUES
+(15111222, 'Valeria', 'Castillo', '0414-1112233', 'valeria.castillo@gimnasio.com', 'Gerente General');
+
 -- 3. Horarios de entrenadores
 INSERT INTO HorarioEntrenador (
     cedulaEntrenador, idEspecialidad, diaSemana, horaInicio, horaFin, zonaGimnasio, cupoMaximo
@@ -108,3 +114,19 @@ SELECT * FROM vw_recepcion_socios;
 SELECT * FROM vw_entrenador_mis_socios;
 SELECT * FROM vw_admin_alertas_pendientes;
 SELECT * FROM Auditoria ORDER BY fechaEvento DESC LIMIT 10;
+
+-- 10. Verificación de cédula para registro de credenciales (Administrador, Entrenador, Socio)
+CALL sp_verificar_cedula_asociada(15111222, @asoc_a, @rol_a, @nom_a, @cor_a, @reg_a, @msg_a);
+SELECT @asoc_a AS asociado, @rol_a AS rol, @nom_a AS nombre, @reg_a AS ya_registrado, @msg_a AS mensaje;
+
+CALL sp_verificar_cedula_asociada(18452310, @asoc_e, @rol_e, @nom_e, @cor_e, @reg_e, @msg_e);
+SELECT @asoc_e AS asociado, @rol_e AS rol, @nom_e AS nombre, @reg_e AS ya_registrado, @msg_e AS mensaje;
+
+CALL sp_verificar_cedula_asociada(28123456, @asoc_s, @rol_s, @nom_s, @cor_s, @reg_s, @msg_s);
+SELECT @asoc_s AS asociado, @rol_s AS rol, @nom_s AS nombre, @reg_s AS ya_registrado, @msg_s AS mensaje;
+
+-- Ejemplo de consulta de vistas externas del socio
+SELECT * FROM vw_socio_mi_suscripcion WHERE cedulaSocio = 28123456;
+SELECT * FROM vw_socio_mi_entrenador WHERE cedulaSocio = 28123456;
+SELECT * FROM vw_socio_mis_pagos WHERE cedulaSocio = 28123456;
+SELECT * FROM vw_socio_mi_asistencia WHERE cedulaSocio = 28123456;

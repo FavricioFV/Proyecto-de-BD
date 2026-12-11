@@ -276,6 +276,66 @@ PARTITION BY RANGE (YEAR(fechaHoraEntrada)) (
     PARTITION p_futuro VALUES LESS THAN MAXVALUE
 );
 
+-- 1.12 Personal Administrativo del gimnasio
+CREATE TABLE Administrador (
+    cedulaAdmin INT UNSIGNED PRIMARY KEY,
+    nombreAdmin VARCHAR(50) NOT NULL,
+    apellidoAdmin VARCHAR(50) NOT NULL,
+    telefonoAdmin VARCHAR(12) NOT NULL UNIQUE,
+    correoAdmin VARCHAR(100) NULL UNIQUE,
+    cargo VARCHAR(50) NOT NULL DEFAULT 'Administrador General',
+    estadoAdmin ENUM('ACTIVO', 'INACTIVO') NOT NULL DEFAULT 'ACTIVO',
+    fechaRegistro DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT chk_admin_cedula CHECK (cedulaAdmin BETWEEN 100000 AND 999999999),
+    CONSTRAINT chk_admin_nombre CHECK (nombreAdmin REGEXP '^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ ]{2,50}$'),
+    CONSTRAINT chk_admin_apellido CHECK (apellidoAdmin REGEXP '^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ ]{2,50}$'),
+    CONSTRAINT chk_admin_telefono CHECK (telefonoAdmin REGEXP '^[0-9]{4}-[0-9]{7}$'),
+    CONSTRAINT chk_admin_correo CHECK (
+        correoAdmin IS NULL OR correoAdmin REGEXP '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$'
+    )
+) ENGINE=InnoDB;
+
+-- 1.13 Cuentas de usuario y credenciales (Autenticación y división por rol ANSI)
+-- Garantiza que cada cuenta esté vinculada exactamente a una persona asociada al gimnasio
+-- mediante su cédula en Administrador, Entrenador o Socio.
+CREATE TABLE UsuarioSistema (
+    idUsuario INT AUTO_INCREMENT PRIMARY KEY,
+    nombreUsuario VARCHAR(40) NOT NULL UNIQUE,
+    correoLogin VARCHAR(100) NOT NULL UNIQUE,
+    passwordHash VARCHAR(255) NOT NULL,
+    rol ENUM('ADMINISTRADOR', 'ENTRENADOR', 'SOCIO') NOT NULL,
+    cedulaAdmin INT UNSIGNED NULL UNIQUE,
+    cedulaEntrenador INT UNSIGNED NULL UNIQUE,
+    cedulaSocio INT UNSIGNED NULL UNIQUE,
+    estadoCuenta ENUM('ACTIVA', 'BLOQUEADA', 'INACTIVA') NOT NULL DEFAULT 'ACTIVA',
+    intentosFallidos TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    bloqueadoHasta DATETIME NULL,
+    ultimoAcceso DATETIME NULL,
+    fechaCreacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fechaActualizacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT chk_usuario_nombre CHECK (nombreUsuario REGEXP '^[a-zA-Z0-9._-]{4,40}$'),
+    CONSTRAINT chk_usuario_correo CHECK (
+        correoLogin REGEXP '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$'
+    ),
+    CONSTRAINT fk_usuario_admin FOREIGN KEY (cedulaAdmin)
+        REFERENCES Administrador(cedulaAdmin) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_usuario_entrenador FOREIGN KEY (cedulaEntrenador)
+        REFERENCES Entrenador(cedulaEntrenador) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_usuario_socio FOREIGN KEY (cedulaSocio)
+        REFERENCES Socio(cedulaSocio) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT chk_usuario_rol_cedula CHECK (
+        (rol = 'ADMINISTRADOR' AND cedulaAdmin IS NOT NULL AND cedulaEntrenador IS NULL AND cedulaSocio IS NULL)
+        OR
+        (rol = 'ENTRENADOR' AND cedulaEntrenador IS NOT NULL AND cedulaAdmin IS NULL AND cedulaSocio IS NULL)
+        OR
+        (rol = 'SOCIO' AND cedulaSocio IS NOT NULL AND cedulaAdmin IS NULL AND cedulaEntrenador IS NULL)
+    ),
+
+    INDEX idx_usuario_rol_estado (rol, estadoCuenta)
+) ENGINE=InnoDB;
+
 -- ============================================================================
 -- 2. TABLAS DE AUDITORÍA Y ALERTAS DEL SISTEMA
 -- ============================================================================
@@ -616,6 +676,56 @@ BEGIN
         SET cuposOcupados = GREATEST(cuposOcupados - 1, 0),
             estadoHorario = IF(estadoHorario = 'LLENO', 'DISPONIBLE', estadoHorario)
         WHERE idHorario = NEW.idHorario;
+    END IF;
+END //
+
+-- 3.7 Auditoría y alerta de bloqueo en UsuarioSistema
+CREATE TRIGGER trg_usuario_after_insert
+AFTER INSERT ON UsuarioSistema
+FOR EACH ROW
+BEGIN
+    INSERT INTO Auditoria (
+        tablaAfectada, operacion, idRegistro, usuarioDB, datosNuevos
+    ) VALUES (
+        'UsuarioSistema',
+        'INSERT',
+        CAST(NEW.idUsuario AS CHAR),
+        CURRENT_USER(),
+        JSON_OBJECT(
+            'nombreUsuario', NEW.nombreUsuario,
+            'correoLogin', NEW.correoLogin,
+            'rol', NEW.rol,
+            'cedulaAsociada', COALESCE(NEW.cedulaAdmin, NEW.cedulaEntrenador, NEW.cedulaSocio)
+        )
+    );
+END //
+
+CREATE TRIGGER trg_usuario_after_update
+AFTER UPDATE ON UsuarioSistema
+FOR EACH ROW
+BEGIN
+    IF OLD.estadoCuenta <> NEW.estadoCuenta OR OLD.rol <> NEW.rol THEN
+        INSERT INTO Auditoria (
+            tablaAfectada, operacion, idRegistro, usuarioDB, datosAnteriores, datosNuevos
+        ) VALUES (
+            'UsuarioSistema',
+            'UPDATE',
+            CAST(NEW.idUsuario AS CHAR),
+            CURRENT_USER(),
+            JSON_OBJECT('estadoCuenta', OLD.estadoCuenta, 'rol', OLD.rol, 'intentosFallidos', OLD.intentosFallidos),
+            JSON_OBJECT('estadoCuenta', NEW.estadoCuenta, 'rol', NEW.rol, 'intentosFallidos', NEW.intentosFallidos)
+        );
+    END IF;
+
+    IF OLD.estadoCuenta <> 'BLOQUEADA' AND NEW.estadoCuenta = 'BLOQUEADA' THEN
+        INSERT INTO AlertaSistema (tipoAlerta, prioridad, cedulaSocio, idReferencia, mensaje)
+        VALUES (
+            'ACCESO_DENEGADO',
+            'ALTA',
+            NEW.cedulaSocio,
+            NEW.idUsuario,
+            CONCAT('Cuenta "', NEW.nombreUsuario, '" bloqueada por múltiples intentos fallidos de inicio de sesión.')
+        );
     END IF;
 END //
 
@@ -1017,6 +1127,242 @@ BEGIN
     COMMIT;
 END //
 
+-- 4.7 Verificar si una cédula está asociada y activa en el gimnasio antes del registro
+CREATE PROCEDURE sp_verificar_cedula_asociada (
+    IN p_cedula INT UNSIGNED,
+    OUT p_asociado BOOLEAN,
+    OUT p_rolDetectado VARCHAR(20),
+    OUT p_nombreCompleto VARCHAR(110),
+    OUT p_correoSugerido VARCHAR(100),
+    OUT p_yaRegistrado BOOLEAN,
+    OUT p_mensaje VARCHAR(200)
+)
+BEGIN
+    DECLARE v_estado VARCHAR(20);
+    DECLARE v_cuentaId INT DEFAULT NULL;
+
+    SET p_asociado = FALSE;
+    SET p_rolDetectado = NULL;
+    SET p_nombreCompleto = NULL;
+    SET p_correoSugerido = NULL;
+    SET p_yaRegistrado = FALSE;
+
+    -- 1) Buscar en Administrador
+    SELECT CONCAT(nombreAdmin, ' ', apellidoAdmin), correoAdmin, estadoAdmin
+    INTO p_nombreCompleto, p_correoSugerido, v_estado
+    FROM Administrador
+    WHERE cedulaAdmin = p_cedula;
+
+    IF v_estado IS NOT NULL THEN
+        IF v_estado <> 'ACTIVO' THEN
+            SET p_mensaje = CONCAT('El administrador con esta cédula se encuentra ', v_estado, '.');
+        ELSE
+            SET p_asociado = TRUE;
+            SET p_rolDetectado = 'ADMINISTRADOR';
+            SELECT idUsuario INTO v_cuentaId FROM UsuarioSistema WHERE cedulaAdmin = p_cedula LIMIT 1;
+        END IF;
+    ELSE
+        -- 2) Buscar en Entrenador
+        SELECT CONCAT(nombreEntrenador, ' ', apellidoEntrenador), correoEntrenador, estadoEntrenador
+        INTO p_nombreCompleto, p_correoSugerido, v_estado
+        FROM Entrenador
+        WHERE cedulaEntrenador = p_cedula;
+
+        IF v_estado IS NOT NULL THEN
+            IF v_estado <> 'ACTIVO' THEN
+                SET p_mensaje = CONCAT('El entrenador con esta cédula se encuentra en estado ', v_estado, '.');
+            ELSE
+                SET p_asociado = TRUE;
+                SET p_rolDetectado = 'ENTRENADOR';
+                SELECT idUsuario INTO v_cuentaId FROM UsuarioSistema WHERE cedulaEntrenador = p_cedula LIMIT 1;
+            END IF;
+        ELSE
+            -- 3) Buscar en Socio
+            SELECT CONCAT(nombreSocio, ' ', apellidoSocio), correoSocio, estadoSocio
+            INTO p_nombreCompleto, p_correoSugerido, v_estado
+            FROM Socio
+            WHERE cedulaSocio = p_cedula;
+
+            IF v_estado IS NOT NULL THEN
+                IF v_estado <> 'ACTIVO' THEN
+                    SET p_mensaje = CONCAT('El socio con esta cédula se encuentra en estado ', v_estado, '.');
+                ELSE
+                    SET p_asociado = TRUE;
+                    SET p_rolDetectado = 'SOCIO';
+                    SELECT idUsuario INTO v_cuentaId FROM UsuarioSistema WHERE cedulaSocio = p_cedula LIMIT 1;
+                END IF;
+            ELSE
+                SET p_mensaje = 'La cédula ingresada no está asociada al gimnasio. Contacta a recepción.';
+            END IF;
+        END IF;
+    END IF;
+
+    IF p_asociado = TRUE THEN
+        IF v_cuentaId IS NOT NULL THEN
+            SET p_yaRegistrado = TRUE;
+            SET p_mensaje = 'Esta cédula ya posee credenciales registradas en el sistema.';
+        ELSE
+            SET p_mensaje = CONCAT('Cédula verificada como ', p_rolDetectado, '. Puedes establecer tus credenciales.');
+        END IF;
+    END IF;
+END //
+
+-- 4.8 Registrar credenciales de usuario verificando asociación por cédula (ACID)
+CREATE PROCEDURE sp_registrar_credenciales_usuario (
+    IN p_cedula INT UNSIGNED,
+    IN p_nombreUsuario VARCHAR(40),
+    IN p_correoLogin VARCHAR(100),
+    IN p_passwordHash VARCHAR(255),
+    OUT p_idUsuario INT,
+    OUT p_rol VARCHAR(20),
+    OUT p_mensaje VARCHAR(200)
+)
+BEGIN
+    DECLARE v_asociado BOOLEAN DEFAULT FALSE;
+    DECLARE v_nombreCompleto VARCHAR(110);
+    DECLARE v_correoSugerido VARCHAR(100);
+    DECLARE v_yaRegistrado BOOLEAN DEFAULT FALSE;
+    DECLARE v_existeUsuario INT DEFAULT 0;
+    DECLARE v_errMsg VARCHAR(128);
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    SET p_idUsuario = NULL;
+    SET p_rol = NULL;
+
+    SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+    START TRANSACTION;
+
+    CALL sp_verificar_cedula_asociada(
+        p_cedula, v_asociado, p_rol, v_nombreCompleto, v_correoSugerido, v_yaRegistrado, p_mensaje
+    );
+
+    IF v_asociado = FALSE OR v_yaRegistrado = TRUE THEN
+        SET v_errMsg = LEFT(p_mensaje, 128);
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_errMsg;
+    END IF;
+
+    SELECT COUNT(*) INTO v_existeUsuario
+    FROM UsuarioSistema
+    WHERE nombreUsuario = p_nombreUsuario OR correoLogin = p_correoLogin
+    FOR UPDATE;
+
+    IF v_existeUsuario > 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'El nombre de usuario o correo electrónico ya está en uso.';
+    END IF;
+
+    INSERT INTO UsuarioSistema (
+        nombreUsuario, correoLogin, passwordHash, rol,
+        cedulaAdmin, cedulaEntrenador, cedulaSocio
+    ) VALUES (
+        p_nombreUsuario,
+        p_correoLogin,
+        p_passwordHash,
+        p_rol,
+        IF(p_rol = 'ADMINISTRADOR', p_cedula, NULL),
+        IF(p_rol = 'ENTRENADOR', p_cedula, NULL),
+        IF(p_rol = 'SOCIO', p_cedula, NULL)
+    );
+
+    SET p_idUsuario = LAST_INSERT_ID();
+    SET p_mensaje = CONCAT('Credenciales creadas exitosamente para ', v_nombreCompleto, ' (', p_rol, ').');
+    COMMIT;
+END //
+
+-- 4.9 Consultar cuenta para autenticación (por usuario, correo o cédula)
+CREATE PROCEDURE sp_obtener_usuario_login (
+    IN p_identificador VARCHAR(100)
+)
+BEGIN
+    SELECT
+        u.idUsuario,
+        u.nombreUsuario,
+        u.correoLogin,
+        u.passwordHash,
+        u.rol,
+        COALESCE(u.cedulaAdmin, u.cedulaEntrenador, u.cedulaSocio) AS cedulaAsociada,
+        COALESCE(
+            CONCAT(a.nombreAdmin, ' ', a.apellidoAdmin),
+            CONCAT(e.nombreEntrenador, ' ', e.apellidoEntrenador),
+            CONCAT(s.nombreSocio, ' ', s.apellidoSocio)
+        ) AS nombreCompleto,
+        COALESCE(a.estadoAdmin, e.estadoEntrenador, s.estadoSocio) AS estadoPersona,
+        u.estadoCuenta,
+        u.intentosFallidos,
+        u.bloqueadoHasta,
+        u.ultimoAcceso
+    FROM UsuarioSistema u
+    LEFT JOIN Administrador a ON u.cedulaAdmin = a.cedulaAdmin
+    LEFT JOIN Entrenador e ON u.cedulaEntrenador = e.cedulaEntrenador
+    LEFT JOIN Socio s ON u.cedulaSocio = s.cedulaSocio
+    WHERE u.nombreUsuario = p_identificador
+       OR u.correoLogin = p_identificador
+       OR CAST(COALESCE(u.cedulaAdmin, u.cedulaEntrenador, u.cedulaSocio) AS CHAR) = p_identificador
+    LIMIT 1;
+END //
+
+-- 4.10 Actualizar estado tras intento de inicio de sesión (bloqueo automático tras 5 fallos)
+CREATE PROCEDURE sp_registrar_resultado_login (
+    IN p_idUsuario INT,
+    IN p_exito BOOLEAN,
+    OUT p_estadoCuenta VARCHAR(20),
+    OUT p_intentosFallidos TINYINT UNSIGNED,
+    OUT p_bloqueadoHasta DATETIME
+)
+BEGIN
+    DECLARE v_intentosActual TINYINT UNSIGNED DEFAULT 0;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+    START TRANSACTION;
+
+    SELECT intentosFallidos, estadoCuenta, bloqueadoHasta
+    INTO v_intentosActual, p_estadoCuenta, p_bloqueadoHasta
+    FROM UsuarioSistema
+    WHERE idUsuario = p_idUsuario
+    FOR UPDATE;
+
+    IF p_exito = TRUE THEN
+        UPDATE UsuarioSistema
+        SET intentosFallidos = 0,
+            estadoCuenta = IF(estadoCuenta = 'BLOQUEADA', 'ACTIVA', estadoCuenta),
+            bloqueadoHasta = NULL,
+            ultimoAcceso = CURRENT_TIMESTAMP
+        WHERE idUsuario = p_idUsuario;
+
+        SET p_estadoCuenta = 'ACTIVA';
+        SET p_intentosFallidos = 0;
+        SET p_bloqueadoHasta = NULL;
+    ELSE
+        SET p_intentosFallidos = v_intentosActual + 1;
+
+        IF p_intentosFallidos >= 5 THEN
+            SET p_estadoCuenta = 'BLOQUEADA';
+            SET p_bloqueadoHasta = DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 15 MINUTE);
+        ELSE
+            SET p_bloqueadoHasta = NULL;
+        END IF;
+
+        UPDATE UsuarioSistema
+        SET intentosFallidos = p_intentosFallidos,
+            estadoCuenta = p_estadoCuenta,
+            bloqueadoHasta = p_bloqueadoHasta
+        WHERE idUsuario = p_idUsuario;
+    END IF;
+
+    COMMIT;
+END //
+
 DELIMITER ;
 
 -- ============================================================================
@@ -1165,6 +1511,90 @@ INNER JOIN Socio so ON a.cedulaSocio = so.cedulaSocio
 INNER JOIN HorarioEntrenador h ON a.idHorario = h.idHorario
 INNER JOIN Especialidad es ON h.idEspecialidad = es.idEspecialidad;
 
+-- Vista para Entrenadores: solo sus horarios asignados y cupos
+CREATE OR REPLACE VIEW vw_entrenador_mis_horarios AS
+SELECT
+    h.idHorario,
+    h.cedulaEntrenador,
+    es.nombreEspecialidad,
+    h.diaSemana,
+    h.horaInicio,
+    h.horaFin,
+    h.zonaGimnasio,
+    h.cuposOcupados,
+    h.cupoMaximo,
+    (h.cupoMaximo - h.cuposOcupados) AS cuposDisponibles,
+    h.estadoHorario
+FROM HorarioEntrenador h
+INNER JOIN Especialidad es ON h.idEspecialidad = es.idEspecialidad;
+
+-- Vistas Externas ANSI-SPARC para el Socio (suscripción, entrenador, pagos y asistencia)
+CREATE OR REPLACE VIEW vw_socio_mi_suscripcion AS
+SELECT
+    so.cedulaSocio,
+    CONCAT(so.nombreSocio, ' ', so.apellidoSocio) AS nombreCompleto,
+    so.estadoSocio,
+    s.idSuscripcion,
+    p.nombrePlan,
+    p.tipoPlan,
+    p.descripcion AS descripcionPlan,
+    p.incluyeEntrenador,
+    p.maxVisitasDiarias,
+    s.fechaInicio,
+    s.fechaFin,
+    DATEDIFF(s.fechaFin, CURRENT_DATE) AS diasRestantes,
+    s.estadoSuscripcion,
+    s.renovacionAutomatica
+FROM Socio so
+LEFT JOIN Suscripciones s ON so.cedulaSocio = s.cedulaSocio
+LEFT JOIN Planes p ON s.idPlan = p.idPlan;
+
+CREATE OR REPLACE VIEW vw_socio_mi_entrenador AS
+SELECT
+    a.idAsignacion,
+    a.cedulaSocio,
+    CONCAT(e.nombreEntrenador, ' ', e.apellidoEntrenador) AS nombreEntrenador,
+    es.nombreEspecialidad,
+    h.diaSemana,
+    h.horaInicio,
+    h.horaFin,
+    h.zonaGimnasio,
+    a.fechaAsignacion,
+    a.estadoAsignacion,
+    a.observaciones
+FROM AsignacionEntrenador a
+INNER JOIN HorarioEntrenador h ON a.idHorario = h.idHorario
+INNER JOIN Entrenador e ON h.cedulaEntrenador = e.cedulaEntrenador
+INNER JOIN Especialidad es ON h.idEspecialidad = es.idEspecialidad;
+
+CREATE OR REPLACE VIEW vw_socio_mis_pagos AS
+SELECT
+    pg.idPago,
+    pg.cedulaSocio,
+    pg.numeroFactura,
+    pl.nombrePlan,
+    pg.monto,
+    pg.descuento,
+    pg.impuesto,
+    pg.montoTotal,
+    pg.metodoPago,
+    pg.tipoPago,
+    pg.estadoPago,
+    pg.fechaPago
+FROM Pagos pg
+INNER JOIN Suscripciones s ON pg.idSuscripcion = s.idSuscripcion
+INNER JOIN Planes pl ON s.idPlan = pl.idPlan;
+
+CREATE OR REPLACE VIEW vw_socio_mi_asistencia AS
+SELECT
+    a.idAsistencia,
+    a.cedulaSocio,
+    a.fechaHoraEntrada,
+    a.fechaHoraSalida,
+    TIMESTAMPDIFF(MINUTE, a.fechaHoraEntrada, a.fechaHoraSalida) AS minutosEstancia,
+    a.metodoAcceso
+FROM Asistencia a;
+
 -- Vista para Administración / Auditoría
 CREATE OR REPLACE VIEW vw_admin_alertas_pendientes AS
 SELECT
@@ -1184,7 +1614,7 @@ ORDER BY FIELD(al.prioridad, 'CRITICA', 'ALTA', 'MEDIA', 'BAJA'), al.fechaAlerta
 -- 6. SEGURIDAD Y CONTROL DE ACCESO BASADO EN ROLES (RBAC)
 -- ============================================================================
 
-CREATE ROLE IF NOT EXISTS 'rol_administrador', 'rol_recepcionista', 'rol_entrenador';
+CREATE ROLE IF NOT EXISTS 'rol_administrador', 'rol_entrenador', 'rol_socio', 'rol_recepcionista';
 
 -- Permisos para Administrador (gestión total del esquema)
 GRANT ALL PRIVILEGES ON Gimnasio.* TO 'rol_administrador';
@@ -1205,10 +1635,18 @@ GRANT EXECUTE ON PROCEDURE Gimnasio.sp_asignar_entrenador TO 'rol_recepcionista'
 
 -- Permisos para Entrenadores (solo vistas operativas y sus horarios)
 GRANT SELECT ON Gimnasio.vw_entrenador_mis_socios TO 'rol_entrenador';
+GRANT SELECT ON Gimnasio.vw_entrenador_mis_horarios TO 'rol_entrenador';
 GRANT SELECT ON Gimnasio.vw_horarios_entrenadores TO 'rol_entrenador';
 GRANT SELECT ON Gimnasio.Especialidad TO 'rol_entrenador';
 GRANT SELECT ON Gimnasio.HorarioEntrenador TO 'rol_entrenador';
 GRANT SELECT, UPDATE ON Gimnasio.AsignacionEntrenador TO 'rol_entrenador';
+
+-- Permisos para Socios (solo sus vistas externas ANSI de membresía, entrenador, pagos y asistencia)
+GRANT SELECT ON Gimnasio.vw_socio_mi_suscripcion TO 'rol_socio';
+GRANT SELECT ON Gimnasio.vw_socio_mi_entrenador TO 'rol_socio';
+GRANT SELECT ON Gimnasio.vw_socio_mis_pagos TO 'rol_socio';
+GRANT SELECT ON Gimnasio.vw_socio_mi_asistencia TO 'rol_socio';
+GRANT SELECT ON Gimnasio.Planes TO 'rol_socio';
 
 -- ============================================================================
 -- 7. AUTOMATIZACIÓN PROGRAMADA (EVENT SCHEDULER)

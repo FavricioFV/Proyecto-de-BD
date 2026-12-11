@@ -1,0 +1,13 @@
+{
+  "name": "sistema-gestion-gimnasio",
+  "version": "1.0.0",
+  "description": "Sistema de Gestión de Gimnasios con arquitectura ANSI-SPARC (Administrador, Entrenador, Socio)",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "optionalDependencies": {
+    "mysql2": "^3.11.0"
+  }
+}

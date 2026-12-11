@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema de Gestión de Gimnasio — Acceso</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="container">
+    <section id="auth-card" class="card">
+      <header class="brand">
+        <span class="badge">Arquitectura ANSI-SPARC</span>
+        <h1>Sistema de Gestión de Gimnasio</h1>
+        <p class="subtitle">Acceso unificado para Administrador, Entrenador y Socio</p>
+      </header>
+
+      <nav class="tabs" aria-label="Opciones de autenticación">
+        <button type="button" class="tab active" data-tab="login">Iniciar Sesión</button>
+        <button type="button" class="tab" data-tab="register">Registrarse</button>
+      </nav>
+
+      <div id="feedback" class="feedback hidden" role="alert"></div>
+
+      <!-- Formulario de Inicio de Sesión -->
+      <form id="login-form" class="form-panel">
+        <label for="login-id">Usuario, correo o cédula</label>
+        <input id="login-id" type="text" placeholder="Ej. andrea.gomez o 28123456" required />
+
+        <label for="login-pass">Contraseña</label>
+        <input id="login-pass" type="password" placeholder="••••••••" required />
+
+        <button type="submit" class="btn primary">Entrar al Sistema</button>
+      </form>
+
+      <!-- Formulario de Registro en 2 Pasos -->
+      <form id="register-form" class="form-panel hidden">
+        <div class="step-box">
+          <span class="step-title">Paso 1: Verificación de asociación al gimnasio</span>
+          <label for="reg-cedula">Número de cédula</label>
+          <div class="inline-group">
+            <input id="reg-cedula" type="text" inputmode="numeric" pattern="\d{6,9}" placeholder="Ej. 28123456" required />
+            <button type="button" id="btn-verify-cedula" class="btn secondary">Verificar</button>
+          </div>
+          <div id="cedula-result" class="verify-box hidden"></div>
+        </div>
+
+        <fieldset id="credentials-fieldset" class="step-box" disabled>
+          <span class="step-title">Paso 2: Establece tus credenciales</span>
+
+          <label for="reg-username">Nombre de usuario</label>
+          <input id="reg-username" type="text" minlength="4" maxlength="40" placeholder="Ej. andrea.gomez" required />
+
+          <label for="reg-email">Correo electrónico</label>
+          <input id="reg-email" type="email" placeholder="nombre@correo.com" required />
+
+          <label for="reg-password">Contraseña (mínimo 8 caracteres)</label>
+          <input id="reg-password" type="password" minlength="8" required />
+
+          <label for="reg-confirm">Confirmar contraseña</label>
+          <input id="reg-confirm" type="password" minlength="8" required />
+
+          <button type="submit" class="btn primary">Crear Credenciales</button>
+        </fieldset>
+      </form>
+    </section>
+
+    <!-- Vista de Sesión Iniciada según Rol ANSI -->
+    <section id="session-card" class="card hidden">
+      <header class="session-header">
+        <div>
+          <span id="session-role-badge" class="badge"></span>
+          <h2 id="session-title"></h2>
+          <p id="session-user-meta" class="subtitle"></p>
+        </div>
+        <button type="button" id="btn-logout" class="btn secondary">Cerrar Sesión</button>
+      </header>
+
+      <p id="session-desc" class="session-desc"></p>
+      <div class="modules-box">
+        <h3>Módulos habilitados para este nivel externo ANSI</h3>
+        <ul id="session-modules"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
