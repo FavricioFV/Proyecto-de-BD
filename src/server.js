@@ -21,6 +21,11 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+function getBearerToken(req) {
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') ? header.slice(7) : '';
+}
+
 async function readJsonBody(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
@@ -83,14 +88,57 @@ export function createAppServer(authService) {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/auth/sesion') {
-        const header = req.headers.authorization || '';
-        const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+        const token = getBearerToken(req);
         const session = authService.verifyToken(token);
         if (!session) {
           sendJson(res, 401, { error: 'Sesión inválida o expirada.' });
           return;
         }
         sendJson(res, 200, session);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/personas') {
+        const result = await authService.listAdminPeople(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/admin/personas') {
+        const body = await readJsonBody(req);
+        const result = await authService.createAdminPerson(getBearerToken(req), body);
+        sendJson(res, 201, result);
+        return;
+      }
+
+      const adminPersonMatch = url.pathname.match(/^\/api\/admin\/personas\/(\d+)$/);
+      if (req.method === 'PUT' && adminPersonMatch) {
+        const body = await readJsonBody(req);
+        const result = await authService.updateAdminPerson(
+          getBearerToken(req),
+          adminPersonMatch[1],
+          body
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/planes') {
+        const result = await authService.listAdminPlans(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/suscripciones') {
+        const result = await authService.listAdminSubscriptions(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/admin/suscripciones') {
+        const body = await readJsonBody(req);
+        const result = await authService.contractAdminPlan(getBearerToken(req), body);
+        sendJson(res, 201, result);
         return;
       }
 

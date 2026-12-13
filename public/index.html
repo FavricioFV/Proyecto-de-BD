@@ -81,6 +81,202 @@
         <h3>Módulos habilitados para este nivel externo ANSI</h3>
         <ul id="session-modules"></ul>
       </div>
+
+      <section id="admin-panel" class="admin-panel hidden" aria-labelledby="admin-panel-title">
+        <div class="admin-heading">
+          <div>
+            <span class="badge">Gestión administrativa</span>
+            <h3 id="admin-panel-title">Administración del gimnasio</h3>
+            <p class="subtitle">Gestiona las personas y las membresías del gimnasio.</p>
+          </div>
+          <button type="button" id="admin-refresh" class="btn secondary">Actualizar lista</button>
+        </div>
+
+        <div id="admin-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+
+        <nav class="admin-tabs" aria-label="Módulos de administración">
+          <button type="button" class="admin-tab active" data-admin-module="personas">Personas</button>
+          <button type="button" class="admin-tab" data-admin-module="planes">Planes y suscripciones</button>
+        </nav>
+
+        <div id="admin-people-module" class="admin-module">
+        <div class="admin-toolbar">
+          <label>
+            Filtrar por tipo
+            <select id="admin-role-filter">
+              <option value="TODOS">Todos</option>
+              <option value="SOCIO">Socios</option>
+              <option value="ENTRENADOR">Entrenadores</option>
+            </select>
+          </label>
+          <label>
+            Buscar persona
+            <input id="admin-search" type="search" placeholder="Nombre, cédula o correo" />
+          </label>
+          <div class="admin-actions">
+            <button type="button" id="admin-add-member" class="btn primary">Añadir socio</button>
+            <button type="button" id="admin-add-trainer" class="btn primary">Añadir entrenador</button>
+          </div>
+        </div>
+
+        <form id="admin-person-form" class="admin-person-form hidden">
+          <div class="admin-form-heading">
+            <h4 id="admin-form-title">Nueva ficha</h4>
+            <button type="button" id="admin-cancel-form" class="btn secondary">Cancelar</button>
+          </div>
+          <div class="admin-fields-grid">
+            <label>
+              Cédula
+              <input id="admin-cedula" type="text" inputmode="numeric" pattern="\d{6,9}" minlength="6" maxlength="9" required />
+            </label>
+            <label>
+              Nombre
+              <input id="admin-nombre" type="text" maxlength="50" required />
+            </label>
+            <label>
+              Apellido
+              <input id="admin-apellido" type="text" maxlength="50" required />
+            </label>
+            <label>
+              Teléfono
+              <input id="admin-telefono" type="tel" placeholder="0414-1234567" pattern="\d{4}-\d{7}" required />
+            </label>
+            <label>
+              Correo electrónico
+              <input id="admin-correo" type="email" maxlength="100" />
+            </label>
+            <label>
+              Fecha de nacimiento
+              <input id="admin-fecha-nacimiento" type="date" required />
+            </label>
+            <label id="admin-gender-field">
+              Género
+              <select id="admin-genero" required>
+                <option value="F">Femenino</option>
+                <option value="M">Masculino</option>
+                <option value="Otro">Otro</option>
+              </select>
+            </label>
+            <label id="admin-address-field" class="admin-field-wide">
+              Dirección
+              <input id="admin-direccion" type="text" maxlength="150" />
+            </label>
+            <label id="admin-hire-date-field">
+              Fecha de contratación
+              <input id="admin-fecha-contratacion" type="date" />
+            </label>
+            <label>
+              Estado
+              <select id="admin-estado" required></select>
+            </label>
+          </div>
+
+          <fieldset class="admin-contact-fields">
+            <legend>Contacto de emergencia</legend>
+            <div class="admin-fields-grid">
+              <label>
+                Nombre
+                <input id="admin-contacto-nombre" type="text" maxlength="50" required />
+              </label>
+              <label>
+                Apellido
+                <input id="admin-contacto-apellido" type="text" maxlength="50" required />
+              </label>
+              <label>
+                Teléfono
+                <input id="admin-contacto-telefono" type="tel" placeholder="0414-1234567" pattern="\d{4}-\d{7}" required />
+              </label>
+              <label>
+                Parentesco
+                <input id="admin-contacto-parentesco" type="text" maxlength="30" required />
+              </label>
+            </div>
+          </fieldset>
+          <button type="submit" id="admin-save-person" class="btn primary">Guardar ficha</button>
+        </form>
+
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">Persona</th>
+                <th scope="col">Cédula</th>
+                <th scope="col">Tipo</th>
+                <th scope="col">Contacto</th>
+                <th scope="col">Estado</th>
+                <th scope="col"><span class="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody id="admin-people-list"></tbody>
+          </table>
+          <p id="admin-empty-list" class="admin-empty hidden">No hay personas que coincidan con la búsqueda.</p>
+        </div>
+        </div>
+
+        <div id="admin-plans-module" class="admin-module hidden">
+          <div class="admin-plan-intro">
+            <h4>Contratar un plan para un socio</h4>
+            <p class="subtitle">Al registrar el pago como completado, la suscripción se activa y se genera una factura. La opción de renovación automática solo guarda la preferencia; todavía no procesa cobros automáticos.</p>
+          </div>
+          <form id="admin-subscription-form" class="admin-person-form admin-plan-form">
+            <div class="admin-fields-grid">
+              <label>
+                Socio activo
+                <select id="subscription-member" required></select>
+              </label>
+              <label>
+                Plan activo
+                <select id="subscription-plan" required></select>
+              </label>
+              <label>
+                Método de pago
+                <select id="subscription-payment-method" required>
+                  <option value="EFECTIVO">Efectivo</option>
+                  <option value="TARJETA_DEBITO">Tarjeta de débito</option>
+                  <option value="TARJETA_CREDITO">Tarjeta de crédito</option>
+                  <option value="TRANSFERENCIA">Transferencia</option>
+                  <option value="PAGO_MOVIL">Pago móvil</option>
+                </select>
+              </label>
+              <label>
+                Referencia de pago (opcional)
+                <input id="subscription-reference" type="text" maxlength="60" />
+              </label>
+              <label>
+                Descuento
+                <input id="subscription-discount" type="number" min="0" step="0.01" value="0" required />
+              </label>
+              <label>
+                Impuesto
+                <input id="subscription-tax" type="number" min="0" step="0.01" value="0" required />
+              </label>
+            </div>
+            <label class="admin-checkbox">
+              <input id="subscription-auto-renew" type="checkbox" />
+              Marcar renovación automática
+            </label>
+            <button type="submit" id="admin-create-subscription" class="btn primary">Registrar pago y activar plan</button>
+          </form>
+
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Socio</th>
+                  <th scope="col">Plan</th>
+                  <th scope="col">Vigencia</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col">Factura</th>
+                  <th scope="col">Método de pago</th>
+                  <th scope="col">Total</th>
+                </tr>
+              </thead>
+              <tbody id="admin-subscriptions-list"></tbody>
+            </table>
+            <p id="admin-empty-subscriptions" class="admin-empty hidden">Todavía no hay suscripciones registradas.</p>
+          </div>
+        </div>
+      </section>
     </section>
   </main>
 

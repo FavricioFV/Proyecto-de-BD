@@ -24,9 +24,13 @@ El acceso al sistema se divide estrictamente en **3 roles**:
 
 #### 1. Administrador (`rol_administrador` / `ADMINISTRADOR`)
 - **Alcance:** Visión global e integral del negocio.
-- **Información y módulos:**
+- **Funcionalidad implementada actualmente:**
+  - Consultar, registrar y editar fichas de socios y entrenadores, incluidos datos personales, estado y contacto de emergencia.
+  - Contratar o renovar planes para socios activos, registrar pagos y consultar suscripciones y facturas. El procedimiento actual completa el pago y activa la suscripción en la misma operación.
+- **Módulos previstos:**
   - Gestión completa de socios, entrenadores, administradores y contactos de emergencia.
-  - Administración de planes, suscripciones, renovaciones y facturación/pagos (`vw_rendimiento_planes`, `vw_ingresos_mensuales`, `vw_estado_suscripciones`).
+  - Gestión de especialidades y certificaciones de los entrenadores.
+  - Administración del catálogo de planes y análisis financiero (`vw_rendimiento_planes`, `vw_ingresos_mensuales`, `vw_estado_suscripciones`).
   - Control de horarios, cupos de entrenadores y asistencias/horas pico (`vw_horas_pico_asistencia`, `vw_horarios_entrenadores`).
   - Panel de auditoría y alertas del sistema (`vw_admin_alertas_pendientes`, `Auditoria`).
 
@@ -54,4 +58,8 @@ El acceso al sistema se divide estrictamente en **3 roles**:
    - Inicio de sesión por usuario/correo/cédula con hash seguro (`scrypt`), bloqueo temporal tras intentos fallidos y redirección según rol (`ADMINISTRADOR`, `ENTRENADOR`, `SOCIO`).
 2. **Fase 2 — Portal del Socio:** Vistas de suscripción, entrenador asignado, pagos y asistencias.
 3. **Fase 3 — Portal del Entrenador:** Lista de socios asignados, horarios, cupos y seguimiento.
-4. **Fase 4 — Panel del Administrador:** Gestión CRUD completa, facturación, horas pico, auditoría y alertas.
+4. **Fase 4 — Panel del Administrador (en desarrollo):**
+   - Entregas implementadas: consulta, alta y edición de fichas de socios y entrenadores; contratación y renovación de planes con registro de pago.
+   - Siguientes entregas: especialidades y certificaciones, catálogo de planes, asignaciones de entrenadores, horarios, facturación analítica, horas pico, auditoría y alertas.
+
+El estado de cada fase debe confirmarse en la aplicación; el roadmap describe trabajo previsto y no implica que todos sus módulos estén implementados.

@@ -2,6 +2,9 @@ import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } fr
 
 const USERNAME_RE = /^[a-zA-Z0-9._-]{4,40}$/;
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const PERSON_NAME_RE = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ ]{2,50}$/;
+const PHONE_RE = /^[0-9]{4}-[0-9]{7}$/;
+const PAYMENT_METHODS = ['EFECTIVO', 'TARJETA_DEBITO', 'TARJETA_CREDITO', 'TRANSFERENCIA', 'PAGO_MOVIL'];
 
 const ROLE_MODULES = {
   ADMINISTRADOR: {
@@ -33,6 +36,157 @@ function parseCedula(rawCedula) {
     throw createHttpError(400, 'La cédula debe contener entre 6 y 9 dígitos numéricos.');
   }
   return Number(cleaned);
+}
+
+function parseDate(value, label) {
+  const date = String(value ?? '').trim();
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    throw createHttpError(400, `${label} debe ser una fecha válida.`);
+  }
+  return date;
+}
+
+function normalizeAdminPerson(rawPerson) {
+  if (!rawPerson || typeof rawPerson !== 'object' || Array.isArray(rawPerson)) {
+    throw createHttpError(400, 'Debes proporcionar los datos de la persona.');
+  }
+
+  const rol = String(rawPerson.rol ?? '').trim().toUpperCase();
+  if (rol !== 'SOCIO' && rol !== 'ENTRENADOR') {
+    throw createHttpError(400, 'El tipo de persona debe ser SOCIO o ENTRENADOR.');
+  }
+
+  const nombre = String(rawPerson.nombre ?? '').trim();
+  const apellido = String(rawPerson.apellido ?? '').trim();
+  const telefono = String(rawPerson.telefono ?? '').trim();
+  const correoRaw = String(rawPerson.correo ?? '').trim().toLowerCase();
+  const correo = correoRaw || null;
+  const fechaNacimiento = parseDate(rawPerson.fechaNacimiento, 'La fecha de nacimiento');
+  const genero = rol === 'SOCIO' ? String(rawPerson.genero ?? '').trim() : null;
+  const direccionRaw = String(rawPerson.direccion ?? '').trim();
+  const direccion = direccionRaw || null;
+  const estadosPermitidos = rol === 'SOCIO'
+    ? ['ACTIVO', 'INACTIVO', 'SUSPENDIDO']
+    : ['ACTIVO', 'INACTIVO', 'LICENCIA'];
+  const estado = String(rawPerson.estado ?? 'ACTIVO').trim().toUpperCase();
+  const rawContacto = rawPerson.contacto;
+
+  if (!PERSON_NAME_RE.test(nombre) || !PERSON_NAME_RE.test(apellido)) {
+    throw createHttpError(400, 'Nombre y apellido deben tener entre 2 y 50 letras.');
+  }
+  if (!PHONE_RE.test(telefono)) {
+    throw createHttpError(400, 'El teléfono debe tener el formato 0000-0000000.');
+  }
+  if (correo && (!EMAIL_RE.test(correo) || correo.length > 100)) {
+    throw createHttpError(400, 'Ingresa un correo electrónico válido de hasta 100 caracteres.');
+  }
+  if (rol === 'SOCIO' && !['M', 'F', 'Otro'].includes(genero)) {
+    throw createHttpError(400, 'Selecciona un género válido.');
+  }
+  if (direccion && direccion.length > 150) {
+    throw createHttpError(400, 'La dirección no puede superar 150 caracteres.');
+  }
+  if (!estadosPermitidos.includes(estado)) {
+    throw createHttpError(400, `El estado no es válido para el rol ${rol}.`);
+  }
+  if (!rawContacto || typeof rawContacto !== 'object' || Array.isArray(rawContacto)) {
+    throw createHttpError(400, 'Debes proporcionar un contacto de emergencia.');
+  }
+
+  const contacto = {
+    nombre: String(rawContacto.nombre ?? '').trim(),
+    apellido: String(rawContacto.apellido ?? '').trim(),
+    telefono: String(rawContacto.telefono ?? '').trim(),
+    parentesco: String(rawContacto.parentesco ?? '').trim()
+  };
+  if (!PERSON_NAME_RE.test(contacto.nombre) || !PERSON_NAME_RE.test(contacto.apellido)) {
+    throw createHttpError(400, 'El nombre y apellido del contacto deben tener entre 2 y 50 letras.');
+  }
+  if (!PHONE_RE.test(contacto.telefono)) {
+    throw createHttpError(400, 'El teléfono del contacto debe tener el formato 0000-0000000.');
+  }
+  if (!contacto.parentesco || contacto.parentesco.length > 30) {
+    throw createHttpError(400, 'El parentesco del contacto es obligatorio y no puede superar 30 caracteres.');
+  }
+
+  const hoy = new Date().toISOString().slice(0, 10);
+  if (fechaNacimiento > hoy) {
+    throw createHttpError(400, 'La fecha de nacimiento no puede estar en el futuro.');
+  }
+
+  const person = {
+    rol,
+    cedula: parseCedula(rawPerson.cedula),
+    nombre,
+    apellido,
+    telefono,
+    correo,
+    fechaNacimiento,
+    genero,
+    direccion,
+    estado,
+    contacto
+  };
+
+  if (rol === 'ENTRENADOR' && rawPerson.fechaContratacion) {
+    person.fechaContratacion = parseDate(rawPerson.fechaContratacion, 'La fecha de contratación');
+  }
+
+  return person;
+}
+
+function normalizeAdminSubscription(rawSubscription) {
+  if (!rawSubscription || typeof rawSubscription !== 'object' || Array.isArray(rawSubscription)) {
+    throw createHttpError(400, 'Debes proporcionar los datos de la suscripción.');
+  }
+
+  const cedulaSocio = parseCedula(rawSubscription.cedulaSocio);
+  const idPlan = Number(rawSubscription.idPlan);
+  const metodoPago = String(rawSubscription.metodoPago ?? '').trim().toUpperCase();
+  const referenciaRaw = String(rawSubscription.referenciaPago ?? '').trim();
+  const referenciaPago = referenciaRaw || null;
+  const descuento = parseMoney(rawSubscription.descuento, 'El descuento');
+  const impuesto = parseMoney(rawSubscription.impuesto, 'El impuesto');
+
+  if (!Number.isSafeInteger(idPlan) || idPlan < 1) {
+    throw createHttpError(400, 'Selecciona un plan válido.');
+  }
+  if (!PAYMENT_METHODS.includes(metodoPago)) {
+    throw createHttpError(400, 'Selecciona un método de pago válido.');
+  }
+  if (referenciaPago && referenciaPago.length > 60) {
+    throw createHttpError(400, 'La referencia de pago no puede superar 60 caracteres.');
+  }
+  if (typeof rawSubscription.renovacionAutomatica !== 'boolean') {
+    throw createHttpError(400, 'Indica si la renovación automática estará activada.');
+  }
+
+  return {
+    cedulaSocio,
+    idPlan,
+    metodoPago,
+    referenciaPago,
+    descuento,
+    impuesto,
+    renovacionAutomatica: rawSubscription.renovacionAutomatica
+  };
+}
+
+function parseMoney(value, label) {
+  if (value === undefined || value === null) return 0;
+  if (typeof value === 'string' && !value.trim()) {
+    throw createHttpError(400, `${label} debe ser un monto válido.`);
+  }
+
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 99999999.99) {
+    throw createHttpError(400, `${label} debe ser un monto válido no negativo.`);
+  }
+  if (Number(amount.toFixed(2)) !== amount) {
+    throw createHttpError(400, `${label} admite como máximo dos decimales.`);
+  }
+  return amount;
 }
 
 /**
@@ -149,5 +303,47 @@ export class AuthService {
       },
       vistaAnsi: ROLE_MODULES[payload.rol]
     };
+  }
+
+  async listAdminPeople(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminPeople();
+  }
+
+  async createAdminPerson(token, rawPerson) {
+    this.requireAdministrator(token);
+    return this.store.createAdminPerson(normalizeAdminPerson(rawPerson));
+  }
+
+  async updateAdminPerson(token, rawCedula, rawPerson) {
+    this.requireAdministrator(token);
+    const cedula = parseCedula(rawCedula);
+    const person = normalizeAdminPerson({ ...rawPerson, cedula });
+    return this.store.updateAdminPerson(cedula, person);
+  }
+
+  async listAdminPlans(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminPlans();
+  }
+
+  async listAdminSubscriptions(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminSubscriptions();
+  }
+
+  async contractAdminPlan(token, rawSubscription) {
+    this.requireAdministrator(token);
+    return this.store.contractAdminPlan(normalizeAdminSubscription(rawSubscription));
+  }
+
+  requireAdministrator(token) {
+    const session = this.verifyToken(token);
+    if (!session) {
+      throw createHttpError(401, 'Sesión inválida o expirada.');
+    }
+    if (session.usuario.rol !== 'ADMINISTRADOR') {
+      throw createHttpError(403, 'Solo un administrador puede gestionar las fichas del gimnasio.');
+    }
   }
 }

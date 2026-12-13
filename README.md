@@ -11,9 +11,10 @@ La base de datos está diseñada para MySQL 8.0 o posterior e incluye socios, en
 - Permite iniciar sesión con nombre de usuario, correo o cédula.
 - Almacena contraseñas mediante `scrypt` y bloquea temporalmente la cuenta tras cinco intentos fallidos.
 - Muestra módulos según el rol de la persona autenticada.
+- Ofrece al administrador módulos para consultar, registrar y editar fichas de socios y entrenadores, incluidos sus contactos de emergencia y estados; contratar o renovar planes de socios y registrar el pago para generar la factura y activar la suscripción.
 - Puede ejecutarse con datos de desarrollo en memoria o conectarse a MySQL.
 
-> Los paneles por rol muestran actualmente los módulos disponibles; las funciones de gestión completas están previstas para etapas posteriores.
+> La administración del catálogo de planes, especialidades y certificaciones de entrenadores, asignaciones, horarios y los portales funcionales del socio y entrenador están previstas para etapas posteriores. El procedimiento actual de contratación registra el pago como completado y activa la suscripción; no implementa una cola de aprobación de pagos pendientes.
 
 ## Requisitos
 
