@@ -1,6 +1,6 @@
 # Sistema de Gestión de Gimnasios
 
-Aplicación web y base de datos para administrar la información de un gimnasio. El proyecto implementa una primera etapa de autenticación con registro por cédula, inicio de sesión y vistas de acceso según el rol: `ADMINISTRADOR`, `ENTRENADOR` y `SOCIO`.
+Aplicación web y base de datos para administrar la información de un gimnasio. Implementa autenticación con registro por cédula y vistas de acceso según los roles `ADMINISTRADOR`, `ENTRENADOR` y `SOCIO`.
 
 La base de datos está diseñada para MySQL 8.0 o posterior e incluye socios, entrenadores, planes, suscripciones, pagos, asistencia, auditoría y alertas.
 
@@ -11,10 +11,12 @@ La base de datos está diseñada para MySQL 8.0 o posterior e incluye socios, en
 - Permite iniciar sesión con nombre de usuario, correo o cédula.
 - Almacena contraseñas mediante `scrypt` y bloquea temporalmente la cuenta tras cinco intentos fallidos.
 - Muestra módulos según el rol de la persona autenticada.
-- Ofrece al administrador módulos para consultar, registrar y editar fichas de socios y entrenadores, incluidos sus contactos de emergencia y estados; contratar o renovar planes de socios y registrar el pago para generar la factura y activar la suscripción.
+- Ofrece al administrador módulos para consultar, registrar y editar fichas de socios y entrenadores, planes y especialidades; registrar certificaciones, horarios, cupos y asignaciones; contratar o renovar planes; registrar entradas y salidas con validación de suscripción y límite diario; y consultar analítica, auditoría y alertas.
+- Ofrece al socio un portal de autoservicio para consultar sus datos, suscripciones, entrenador, pagos y asistencias.
+- Ofrece al entrenador un portal para consultar sus certificaciones, horarios, cupos y socios asignados con cédulas enmascaradas; permite actualizar el estado y las observaciones de sus sesiones.
 - Puede ejecutarse con datos de desarrollo en memoria o conectarse a MySQL.
 
-> La administración del catálogo de planes, especialidades y certificaciones de entrenadores, asignaciones, horarios y los portales funcionales del socio y entrenador están previstas para etapas posteriores. El procedimiento actual de contratación registra el pago como completado y activa la suscripción; no implementa una cola de aprobación de pagos pendientes.
+> En el modo en memoria, los registros operativos creados durante la ejecución se pierden al detener el servidor. La contratación registra el pago como completado y activa la suscripción en la misma operación; no implementa una cola de aprobación de pagos pendientes. Las horas pico se calculan sobre el historial de asistencias disponible.
 
 ## Requisitos
 
@@ -46,6 +48,14 @@ npm start
 
 Abre [http://localhost:3000](http://localhost:3000). Los datos en memoria se reinician al detener el servidor.
 
+Para crear automáticamente la cuenta inicial del administrador al iniciar, configura una contraseña privada de al menos 8 caracteres. En Linux/macOS:
+
+```bash
+ADMIN_DEFAULT_PASSWORD='elige-una-clave-segura' npm start
+```
+
+Inicia sesión con el usuario `admin` y la contraseña configurada. La cuenta se crea solo si el administrador de cédula `15111222` aún no tiene credenciales. Si ya hay credenciales para esa persona, no se cambian. En modo memoria, el usuario se vuelve a crear al iniciar el proceso, pero la cuenta no persiste al detenerlo.
+
 ## Configurar MySQL
 
 1. Inicia el servidor MySQL.
@@ -67,10 +77,11 @@ Abre [http://localhost:3000](http://localhost:3000). Los datos en memoria se rei
    export DB_USER=root
    export DB_PASSWORD='tu_contraseña_de_mysql'
    export DB_NAME=Gimnasio
+   export ADMIN_DEFAULT_PASSWORD='elige-una-clave-segura'
    npm start
    ```
 
-   La configuración de MySQL se define en `src/mysqlAuthStore.js`. El puerto web se puede cambiar con la variable `PORT` (por defecto, `3000`).
+   Si el administrador de cédula `15111222` no tiene credenciales, se crea la cuenta `admin` con la contraseña configurada. MySQL conserva las credenciales entre reinicios. La configuración de conexión se define en `src/mysqlAuthStore.js`. El puerto web se puede cambiar con la variable `PORT` (por defecto, `3000`).
 
 ## Registro y datos de prueba
 
@@ -85,6 +96,8 @@ Con los datos de prueba cargados, puedes registrar cuentas para estos roles:
 | Socio | `28123456` | `andrea.gomez` | `andrea.gomez@correo.com` |
 
 Las cuentas no tienen contraseñas predefinidas: se crean al completar el registro. Una vez registradas, se puede iniciar sesión usando el nombre de usuario, el correo o la cédula.
+
+La excepción es la cuenta inicial `admin`, que se crea al definir `ADMIN_DEFAULT_PASSWORD` y arrancar la aplicación, siempre que el administrador asociado aún no tenga credenciales.
 
 ## Pruebas automatizadas
 
@@ -117,6 +130,7 @@ npm test
 | `DB_USER` | Usuario MySQL | `root` |
 | `DB_PASSWORD` | Contraseña MySQL | Vacía |
 | `DB_NAME` | Base de datos | `Gimnasio` |
+| `ADMIN_DEFAULT_PASSWORD` | Contraseña inicial para crear la cuenta `admin`; si ya existe una cuenta para la cédula inicial, no se modifica | No configurada |
 | `PORT` | Puerto del servidor web | `3000` |
 | `SESSION_SECRET` | Secreto para firmar tokens de sesión | Secreto de desarrollo |
 

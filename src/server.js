@@ -98,6 +98,30 @@ export function createAppServer(authService) {
         return;
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/portal/socio') {
+        const result = await authService.getMemberPortal(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/portal/entrenador') {
+        const result = await authService.getTrainerPortal(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      const trainerAssignmentMatch = url.pathname.match(/^\/api\/portal\/entrenador\/sesiones\/(\d+)$/);
+      if (req.method === 'PUT' && trainerAssignmentMatch) {
+        const body = await readJsonBody(req);
+        const result = await authService.updateTrainerAssignment(
+          getBearerToken(req),
+          trainerAssignmentMatch[1],
+          body
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/admin/personas') {
         const result = await authService.listAdminPeople(getBearerToken(req));
         sendJson(res, 200, result);
@@ -129,6 +153,110 @@ export function createAppServer(authService) {
         return;
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/admin/planes') {
+        const body = await readJsonBody(req);
+        const result = await authService.saveAdminPlan(getBearerToken(req), body);
+        sendJson(res, 201, result);
+        return;
+      }
+
+      const adminPlanMatch = url.pathname.match(/^\/api\/admin\/planes\/(\d+)$/);
+      if (req.method === 'PUT' && adminPlanMatch) {
+        const body = await readJsonBody(req);
+        const result = await authService.saveAdminPlan(
+          getBearerToken(req),
+          { ...body, idPlan: adminPlanMatch[1] }
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/especialidades') {
+        const result = await authService.listAdminSpecialties(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/admin/especialidades') {
+        const body = await readJsonBody(req);
+        const result = await authService.saveAdminSpecialty(getBearerToken(req), body);
+        sendJson(res, 201, result);
+        return;
+      }
+
+      const adminSpecialtyMatch = url.pathname.match(/^\/api\/admin\/especialidades\/(\d+)$/);
+      if (req.method === 'PUT' && adminSpecialtyMatch) {
+        const body = await readJsonBody(req);
+        const result = await authService.saveAdminSpecialty(
+          getBearerToken(req),
+          { ...body, idEspecialidad: adminSpecialtyMatch[1] }
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/certificaciones') {
+        const result = await authService.listAdminTrainerCertifications(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/admin/certificaciones') {
+        const body = await readJsonBody(req);
+        const result = await authService.saveAdminTrainerCertification(getBearerToken(req), body);
+        sendJson(res, 201, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/horarios') {
+        const result = await authService.listAdminSchedules(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/admin/horarios') {
+        const body = await readJsonBody(req);
+        const result = await authService.saveAdminSchedule(getBearerToken(req), body);
+        sendJson(res, 201, result);
+        return;
+      }
+
+      const adminScheduleMatch = url.pathname.match(/^\/api\/admin\/horarios\/(\d+)$/);
+      if (req.method === 'PUT' && adminScheduleMatch) {
+        const body = await readJsonBody(req);
+        const result = await authService.saveAdminSchedule(
+          getBearerToken(req),
+          { ...body, idHorario: adminScheduleMatch[1] }
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/asignaciones') {
+        const result = await authService.listAdminAssignments(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/admin/asignaciones') {
+        const body = await readJsonBody(req);
+        const result = await authService.createAdminAssignment(getBearerToken(req), body);
+        sendJson(res, 201, result);
+        return;
+      }
+
+      const adminAssignmentMatch = url.pathname.match(/^\/api\/admin\/asignaciones\/(\d+)$/);
+      if (req.method === 'PUT' && adminAssignmentMatch) {
+        const body = await readJsonBody(req);
+        const result = await authService.updateAdminAssignment(
+          getBearerToken(req),
+          adminAssignmentMatch[1],
+          body
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/admin/suscripciones') {
         const result = await authService.listAdminSubscriptions(getBearerToken(req));
         sendJson(res, 200, result);
@@ -139,6 +267,62 @@ export function createAppServer(authService) {
         const body = await readJsonBody(req);
         const result = await authService.contractAdminPlan(getBearerToken(req), body);
         sendJson(res, 201, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/asistencias') {
+        const result = await authService.listAdminAttendance(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/admin/asistencias/entrada') {
+        const body = await readJsonBody(req);
+        const result = await authService.registerAdminEntry(getBearerToken(req), body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/admin/asistencias/salida') {
+        const body = await readJsonBody(req);
+        const result = await authService.registerAdminExit(getBearerToken(req), body.cedulaSocio);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/horas-pico') {
+        const result = await authService.listAdminPeakHours(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/analitica') {
+        const result = await authService.listAdminAnalytics(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/auditoria') {
+        const result = await authService.listAdminAudit(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/admin/alertas') {
+        const result = await authService.listAdminAlerts(getBearerToken(req));
+        sendJson(res, 200, result);
+        return;
+      }
+
+      const adminAlertMatch = url.pathname.match(/^\/api\/admin\/alertas\/(\d+)$/);
+      if (req.method === 'PATCH' && adminAlertMatch) {
+        const body = await readJsonBody(req);
+        const result = await authService.updateAdminAlert(
+          getBearerToken(req),
+          adminAlertMatch[1],
+          body.estadoAlerta
+        );
+        sendJson(res, 200, result);
         return;
       }
 
@@ -165,7 +349,14 @@ const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(imp
 if (isMain) {
   const port = Number(process.env.PORT || 3000);
   const store = await createStore();
-  const server = createAppServer(new AuthService(store));
+  const authService = new AuthService(store);
+  if (process.env.ADMIN_DEFAULT_PASSWORD) {
+    const result = await authService.bootstrapDefaultAdministrator(process.env.ADMIN_DEFAULT_PASSWORD);
+    if (result.created) {
+      console.log('Cuenta inicial del administrador "admin" creada.');
+    }
+  }
+  const server = createAppServer(authService);
   server.listen(port, () => {
     const mode = process.env.DB_DRIVER === 'mysql' ? 'MySQL' : 'Memoria (desarrollo)';
     console.log(`Servidor de Gimnasio iniciado en http://localhost:${port} [Modo BD: ${mode}]`);

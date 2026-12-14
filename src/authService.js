@@ -5,12 +5,16 @@ const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const PERSON_NAME_RE = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ ]{2,50}$/;
 const PHONE_RE = /^[0-9]{4}-[0-9]{7}$/;
 const PAYMENT_METHODS = ['EFECTIVO', 'TARJETA_DEBITO', 'TARJETA_CREDITO', 'TRANSFERENCIA', 'PAGO_MOVIL'];
+const ACCESS_METHODS = ['CARNET', 'HUELLA', 'QR', 'CEDULA'];
+const PLAN_TYPES = ['PASE_DIARIO', 'MENSUAL', 'TRIMESTRAL', 'SEMESTRAL', 'ANUAL', 'ESTUDIANTIL', 'CORPORATIVO'];
+const WEEK_DAYS = ['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO', 'DOMINGO'];
+const CERTIFICATION_LEVELS = ['BASICO', 'INTERMEDIO', 'AVANZADO', 'MASTER'];
 
 const ROLE_MODULES = {
   ADMINISTRADOR: {
     titulo: 'Panel de Administración',
     descripcion: 'Gestión integral del gimnasio: socios, entrenadores, planes, pagos, alertas y auditoría.',
-    modulos: ['Gestión de Socios y Entrenadores', 'Planes y Suscripciones', 'Pagos y Facturación', 'Horas Pico y Rendimiento', 'Auditoría y Alertas']
+    modulos: ['Gestión de Socios y Entrenadores', 'Planes y Suscripciones', 'Pagos y Facturación', 'Registro de Visitas y Horas Pico', 'Auditoría y Alertas']
   },
   ENTRENADOR: {
     titulo: 'Portal del Entrenador',
@@ -189,6 +193,191 @@ function parseMoney(value, label) {
   return amount;
 }
 
+function parsePositiveInteger(value, label, maximum = Number.MAX_SAFE_INTEGER) {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maximum) {
+    throw createHttpError(400, `${label} debe ser un entero válido.`);
+  }
+  return parsed;
+}
+
+function normalizeAdminPlan(rawPlan) {
+  if (!rawPlan || typeof rawPlan !== 'object' || Array.isArray(rawPlan)) {
+    throw createHttpError(400, 'Debes proporcionar los datos del plan.');
+  }
+
+  const nombrePlan = String(rawPlan.nombrePlan ?? '').trim();
+  const tipoPlan = String(rawPlan.tipoPlan ?? '').trim().toUpperCase();
+  const descripcion = String(rawPlan.descripcion ?? '').trim();
+  const duracionDias = parsePositiveInteger(rawPlan.duracionDias, 'La duración');
+  const precio = parseMoney(rawPlan.precio, 'El precio');
+  const maxVisitasDiarias = parsePositiveInteger(rawPlan.maxVisitasDiarias, 'El límite de visitas', 255);
+  const estadoPlan = String(rawPlan.estadoPlan ?? 'ACTIVO').trim().toUpperCase();
+
+  if (nombrePlan.length < 3 || nombrePlan.length > 50) {
+    throw createHttpError(400, 'El nombre del plan debe tener entre 3 y 50 caracteres.');
+  }
+  if (!PLAN_TYPES.includes(tipoPlan)) {
+    throw createHttpError(400, 'Selecciona un tipo de plan válido.');
+  }
+  if (!descripcion || descripcion.length > 250) {
+    throw createHttpError(400, 'La descripción del plan es obligatoria y no puede superar 250 caracteres.');
+  }
+  if (precio <= 0) {
+    throw createHttpError(400, 'El precio del plan debe ser mayor que cero.');
+  }
+  if (typeof rawPlan.incluyeEntrenador !== 'boolean') {
+    throw createHttpError(400, 'Indica si el plan incluye entrenador.');
+  }
+  if (!['ACTIVO', 'INACTIVO'].includes(estadoPlan)) {
+    throw createHttpError(400, 'Selecciona un estado válido para el plan.');
+  }
+
+  return {
+    idPlan: rawPlan.idPlan ? parsePositiveInteger(rawPlan.idPlan, 'El identificador del plan') : null,
+    nombrePlan,
+    tipoPlan,
+    descripcion,
+    duracionDias,
+    precio,
+    incluyeEntrenador: rawPlan.incluyeEntrenador,
+    maxVisitasDiarias,
+    estadoPlan
+  };
+}
+
+function normalizeAdminSpecialty(rawSpecialty) {
+  if (!rawSpecialty || typeof rawSpecialty !== 'object' || Array.isArray(rawSpecialty)) {
+    throw createHttpError(400, 'Debes proporcionar los datos de la especialidad.');
+  }
+  const nombreEspecialidad = String(rawSpecialty.nombreEspecialidad ?? '').trim();
+  const descripcion = String(rawSpecialty.descripcion ?? '').trim();
+  if (nombreEspecialidad.length < 2 || nombreEspecialidad.length > 50) {
+    throw createHttpError(400, 'El nombre de la especialidad debe tener entre 2 y 50 caracteres.');
+  }
+  if (!descripcion || descripcion.length > 200) {
+    throw createHttpError(400, 'La descripción es obligatoria y no puede superar 200 caracteres.');
+  }
+  return {
+    idEspecialidad: rawSpecialty.idEspecialidad
+      ? parsePositiveInteger(rawSpecialty.idEspecialidad, 'El identificador de especialidad')
+      : null,
+    nombreEspecialidad,
+    descripcion
+  };
+}
+
+function normalizeTrainerCertification(rawCertification) {
+  if (!rawCertification || typeof rawCertification !== 'object' || Array.isArray(rawCertification)) {
+    throw createHttpError(400, 'Debes proporcionar los datos de la certificación.');
+  }
+  const nivelCertificacion = String(rawCertification.nivelCertificacion ?? '').trim().toUpperCase();
+  if (!CERTIFICATION_LEVELS.includes(nivelCertificacion)) {
+    throw createHttpError(400, 'Selecciona un nivel de certificación válido.');
+  }
+  return {
+    cedulaEntrenador: parseCedula(rawCertification.cedulaEntrenador),
+    idEspecialidad: parsePositiveInteger(rawCertification.idEspecialidad, 'La especialidad'),
+    nivelCertificacion,
+    fechaCertificacion: rawCertification.fechaCertificacion
+      ? parseDate(rawCertification.fechaCertificacion, 'La fecha de certificación')
+      : null
+  };
+}
+
+function normalizeAdminSchedule(rawSchedule) {
+  if (!rawSchedule || typeof rawSchedule !== 'object' || Array.isArray(rawSchedule)) {
+    throw createHttpError(400, 'Debes proporcionar los datos del horario.');
+  }
+  const diaSemana = String(rawSchedule.diaSemana ?? '').trim().toUpperCase();
+  const horaInicio = String(rawSchedule.horaInicio ?? '').trim();
+  const horaFin = String(rawSchedule.horaFin ?? '').trim();
+  const zonaGimnasio = String(rawSchedule.zonaGimnasio ?? '').trim();
+  const estadoHorario = String(rawSchedule.estadoHorario ?? 'DISPONIBLE').trim().toUpperCase();
+  const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
+  const normalizedStart = horaInicio.length === 5 ? `${horaInicio}:00` : horaInicio;
+  const normalizedEnd = horaFin.length === 5 ? `${horaFin}:00` : horaFin;
+
+  if (!WEEK_DAYS.includes(diaSemana)) {
+    throw createHttpError(400, 'Selecciona un día de la semana válido.');
+  }
+  if (!timePattern.test(horaInicio) || !timePattern.test(horaFin) || normalizedStart >= normalizedEnd) {
+    throw createHttpError(400, 'El horario debe tener horas válidas y la hora final debe ser posterior a la inicial.');
+  }
+  if (!zonaGimnasio || zonaGimnasio.length > 50) {
+    throw createHttpError(400, 'La zona del gimnasio es obligatoria y no puede superar 50 caracteres.');
+  }
+  if (!['DISPONIBLE', 'INACTIVO'].includes(estadoHorario)) {
+    throw createHttpError(400, 'Selecciona un estado válido para el horario.');
+  }
+  return {
+    idHorario: rawSchedule.idHorario ? parsePositiveInteger(rawSchedule.idHorario, 'El identificador del horario') : null,
+    cedulaEntrenador: parseCedula(rawSchedule.cedulaEntrenador),
+    idEspecialidad: parsePositiveInteger(rawSchedule.idEspecialidad, 'La especialidad'),
+    diaSemana,
+    horaInicio: normalizedStart,
+    horaFin: normalizedEnd,
+    zonaGimnasio,
+    cupoMaximo: parsePositiveInteger(rawSchedule.cupoMaximo, 'El cupo máximo', 255),
+    estadoHorario
+  };
+}
+
+function normalizeAdminAssignment(rawAssignment) {
+  if (!rawAssignment || typeof rawAssignment !== 'object' || Array.isArray(rawAssignment)) {
+    throw createHttpError(400, 'Debes proporcionar los datos de la asignación.');
+  }
+  const observaciones = String(rawAssignment.observaciones ?? '').trim();
+  if (observaciones.length > 200) {
+    throw createHttpError(400, 'Las observaciones no pueden superar 200 caracteres.');
+  }
+  return {
+    cedulaSocio: parseCedula(rawAssignment.cedulaSocio),
+    idHorario: parsePositiveInteger(rawAssignment.idHorario, 'El horario'),
+    observaciones: observaciones || null
+  };
+}
+
+function normalizeAssignmentUpdate(rawUpdate) {
+  if (!rawUpdate || typeof rawUpdate !== 'object' || Array.isArray(rawUpdate)) {
+    throw createHttpError(400, 'Debes proporcionar los cambios de la sesión.');
+  }
+  const estadoAsignacion = String(rawUpdate.estadoAsignacion ?? '').trim().toUpperCase();
+  const observaciones = String(rawUpdate.observaciones ?? '').trim();
+  if (!['ACTIVA', 'COMPLETADA', 'CANCELADA'].includes(estadoAsignacion)) {
+    throw createHttpError(400, 'Selecciona un estado válido para la sesión.');
+  }
+  if (observaciones.length > 200) {
+    throw createHttpError(400, 'Las observaciones no pueden superar 200 caracteres.');
+  }
+  return { estadoAsignacion, observaciones: observaciones || null };
+}
+
+function normalizeAlertStatus(rawStatus) {
+  const estadoAlerta = String(rawStatus ?? '').trim().toUpperCase();
+  if (!['PENDIENTE', 'REVISADA', 'RESUELTA'].includes(estadoAlerta)) {
+    throw createHttpError(400, 'Selecciona un estado válido para la alerta.');
+  }
+  return estadoAlerta;
+}
+
+function normalizeAccessMethod(value) {
+  const method = String(value ?? '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[\s_-]+/g, '');
+  const normalizedMethod = method === 'CODIGOQR' ? 'QR' : method;
+  if (!ACCESS_METHODS.includes(normalizedMethod)) {
+    throw createHttpError(
+      400,
+      'El método de acceso no es válido. Usa Código QR, Carnet, Huella o Cédula.'
+    );
+  }
+  return normalizedMethod;
+}
+
 /**
  * Servicio de autenticación y registro con verificación de cédula.
  */
@@ -230,6 +419,34 @@ export class AuthService {
       correoLogin: email,
       passwordHash
     });
+  }
+
+  async bootstrapDefaultAdministrator(rawPassword) {
+    const password = String(rawPassword ?? '');
+    if (password.length < 8) {
+      throw createHttpError(500, 'ADMIN_DEFAULT_PASSWORD debe tener al menos 8 caracteres.');
+    }
+
+    const cedula = 15111222;
+    const check = await this.store.verifyCedula(cedula);
+    if (!check.asociado && !check.yaRegistrado) {
+      throw createHttpError(
+        500,
+        'No se encontró el administrador inicial (cédula 15111222). Importa datos_prueba.sql y vuelve a iniciar.'
+      );
+    }
+    if (check.yaRegistrado) {
+      return { created: false };
+    }
+
+    await this.register({
+      cedula,
+      nombreUsuario: 'admin',
+      correo: check.correoSugerido || 'valeria.castillo@gimnasio.com',
+      password,
+      confirmPassword: password
+    });
+    return { created: true };
   }
 
   async login({ identificador, password }) {
@@ -327,6 +544,82 @@ export class AuthService {
     return this.store.listAdminPlans();
   }
 
+  async saveAdminPlan(token, rawPlan) {
+    this.requireAdministrator(token);
+    return this.store.saveAdminPlan(normalizeAdminPlan(rawPlan));
+  }
+
+  async listAdminSpecialties(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminSpecialties();
+  }
+
+  async saveAdminSpecialty(token, rawSpecialty) {
+    this.requireAdministrator(token);
+    return this.store.saveAdminSpecialty(normalizeAdminSpecialty(rawSpecialty));
+  }
+
+  async listAdminTrainerCertifications(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminTrainerCertifications();
+  }
+
+  async saveAdminTrainerCertification(token, rawCertification) {
+    this.requireAdministrator(token);
+    return this.store.saveAdminTrainerCertification(normalizeTrainerCertification(rawCertification));
+  }
+
+  async listAdminSchedules(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminSchedules();
+  }
+
+  async saveAdminSchedule(token, rawSchedule) {
+    this.requireAdministrator(token);
+    return this.store.saveAdminSchedule(normalizeAdminSchedule(rawSchedule));
+  }
+
+  async listAdminAssignments(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminAssignments();
+  }
+
+  async createAdminAssignment(token, rawAssignment) {
+    this.requireAdministrator(token);
+    return this.store.createAdminAssignment(normalizeAdminAssignment(rawAssignment));
+  }
+
+  async updateAdminAssignment(token, rawId, rawUpdate) {
+    this.requireAdministrator(token);
+    return this.store.updateAdminAssignment(
+      parsePositiveInteger(rawId, 'El identificador de la asignación'),
+      normalizeAssignmentUpdate(rawUpdate)
+    );
+  }
+
+  async listAdminAnalytics(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminAnalytics();
+  }
+
+  async listAdminAudit(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminAudit();
+  }
+
+  async listAdminAlerts(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminAlerts();
+  }
+
+  async updateAdminAlert(token, rawId, rawStatus) {
+    this.requireAdministrator(token);
+    return this.store.updateAdminAlert(
+      parsePositiveInteger(rawId, 'El identificador de la alerta'),
+      normalizeAlertStatus(rawStatus)
+    );
+  }
+
   async listAdminSubscriptions(token) {
     this.requireAdministrator(token);
     return this.store.listAdminSubscriptions();
@@ -337,13 +630,63 @@ export class AuthService {
     return this.store.contractAdminPlan(normalizeAdminSubscription(rawSubscription));
   }
 
-  requireAdministrator(token) {
+  async listAdminAttendance(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminAttendance();
+  }
+
+  async listAdminPeakHours(token) {
+    this.requireAdministrator(token);
+    return this.store.listAdminPeakHours();
+  }
+
+  async registerAdminEntry(token, rawEntry) {
+    this.requireAdministrator(token);
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+      throw createHttpError(400, 'Debes proporcionar los datos de acceso.');
+    }
+    return this.store.registerAdminEntry({
+      cedulaSocio: parseCedula(rawEntry.cedulaSocio),
+      metodoAcceso: normalizeAccessMethod(rawEntry.metodoAcceso)
+    });
+  }
+
+  async registerAdminExit(token, rawCedula) {
+    this.requireAdministrator(token);
+    return this.store.registerAdminExit(parseCedula(rawCedula));
+  }
+
+  async getMemberPortal(token) {
+    const session = this.requireRole(token, 'SOCIO');
+    return this.store.getMemberPortal(session.usuario.cedulaAsociada);
+  }
+
+  async getTrainerPortal(token) {
+    const session = this.requireRole(token, 'ENTRENADOR');
+    return this.store.getTrainerPortal(session.usuario.cedulaAsociada);
+  }
+
+  async updateTrainerAssignment(token, rawId, rawUpdate) {
+    const session = this.requireRole(token, 'ENTRENADOR');
+    return this.store.updateTrainerAssignment(
+      parsePositiveInteger(rawId, 'El identificador de la sesión'),
+      session.usuario.cedulaAsociada,
+      normalizeAssignmentUpdate(rawUpdate)
+    );
+  }
+
+  requireRole(token, role) {
     const session = this.verifyToken(token);
     if (!session) {
       throw createHttpError(401, 'Sesión inválida o expirada.');
     }
-    if (session.usuario.rol !== 'ADMINISTRADOR') {
-      throw createHttpError(403, 'Solo un administrador puede gestionar las fichas del gimnasio.');
+    if (session.usuario.rol !== role) {
+      throw createHttpError(403, `Esta operación está reservada al rol ${role}.`);
     }
+    return session;
+  }
+
+  requireAdministrator(token) {
+    this.requireRole(token, 'ADMINISTRADOR');
   }
 }

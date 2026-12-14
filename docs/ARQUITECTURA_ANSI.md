@@ -27,12 +27,11 @@ El acceso al sistema se divide estrictamente en **3 roles**:
 - **Funcionalidad implementada actualmente:**
   - Consultar, registrar y editar fichas de socios y entrenadores, incluidos datos personales, estado y contacto de emergencia.
   - Contratar o renovar planes para socios activos, registrar pagos y consultar suscripciones y facturas. El procedimiento actual completa el pago y activa la suscripción en la misma operación.
-- **Módulos previstos:**
-  - Gestión completa de socios, entrenadores, administradores y contactos de emergencia.
-  - Gestión de especialidades y certificaciones de los entrenadores.
-  - Administración del catálogo de planes y análisis financiero (`vw_rendimiento_planes`, `vw_ingresos_mensuales`, `vw_estado_suscripciones`).
-  - Control de horarios, cupos de entrenadores y asistencias/horas pico (`vw_horas_pico_asistencia`, `vw_horarios_entrenadores`).
-  - Panel de auditoría y alertas del sistema (`vw_admin_alertas_pendientes`, `Auditoria`).
+  - Registrar entradas y salidas de socios con validación de suscripción vigente y límite diario del plan; consultar las visitas recientes y las horas pico recurrentes de `vw_horas_pico_asistencia`.
+  - Administrar el catálogo de planes, especialidades y certificaciones de entrenadores.
+  - Crear y actualizar horarios, cupos y asignaciones; las reglas de negocio validan la disponibilidad, las certificaciones y la suscripción del socio.
+  - Consultar indicadores financieros y operativos (`vw_rendimiento_planes`, `vw_ingresos_mensuales`, `vw_estado_suscripciones`, `vw_socios_activos`).
+  - Consultar eventos de auditoría y actualizar el estado de alertas del sistema.
 
 #### 2. Entrenador (`rol_entrenador` / `ENTRENADOR`)
 - **Alcance:** Operación técnica y seguimiento de sus clientes asignados.
@@ -50,16 +49,15 @@ El acceso al sistema se divide estrictamente en **3 roles**:
 
 ---
 
-## 2. Roadmap de Implementación Incremental
+## 2. Estado de Implementación
 
 1. **Fase 1 (Actual) — Inicio de Sesión y Registro con Verificación de Cédula:**
    - Al registrarse, el usuario ingresa su **cédula** y establece sus credenciales (`nombreUsuario`, `correo`, `contraseña`).
    - El sistema verifica en la base de datos que la cédula exista y esté activa en `Socio`, `Entrenador` o `Administrador`, detecta automáticamente su rol y valida que no tenga credenciales previas antes de crear la cuenta en `UsuarioSistema`.
    - Inicio de sesión por usuario/correo/cédula con hash seguro (`scrypt`), bloqueo temporal tras intentos fallidos y redirección según rol (`ADMINISTRADOR`, `ENTRENADOR`, `SOCIO`).
-2. **Fase 2 — Portal del Socio:** Vistas de suscripción, entrenador asignado, pagos y asistencias.
-3. **Fase 3 — Portal del Entrenador:** Lista de socios asignados, horarios, cupos y seguimiento.
-4. **Fase 4 — Panel del Administrador (en desarrollo):**
-   - Entregas implementadas: consulta, alta y edición de fichas de socios y entrenadores; contratación y renovación de planes con registro de pago.
-   - Siguientes entregas: especialidades y certificaciones, catálogo de planes, asignaciones de entrenadores, horarios, facturación analítica, horas pico, auditoría y alertas.
+   - La cuenta inicial `admin` puede crearse al iniciar el servidor si se configura `ADMIN_DEFAULT_PASSWORD`; la clave no está hardcodeada y no se reemplazan credenciales existentes.
+2. **Portal del Socio:** Consulta de perfil, suscripciones, entrenador asignado, pagos y asistencias. La API limita la información a la cédula asociada a la sesión.
+3. **Portal del Entrenador:** Consulta de especialidades, horarios y socios asignados; permite modificar estado y observaciones de sus sesiones. El acceso a sesiones se limita al entrenador autenticado y las cédulas de socios se muestran enmascaradas.
+4. **Panel del Administrador:** Gestión de personas, planes, especialidades, certificaciones, horarios, asignaciones, suscripciones, visitas, horas pico, analítica, auditoría y alertas. Las operaciones administrativas requieren sesión con rol `ADMINISTRADOR`.
 
-El estado de cada fase debe confirmarse en la aplicación; el roadmap describe trabajo previsto y no implica que todos sus módulos estén implementados.
+El almacenamiento en memoria sirve para desarrollo y pruebas; sus datos operativos no persisten al detener el proceso. Para conservarlos entre reinicios se debe usar MySQL.

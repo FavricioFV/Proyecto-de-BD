@@ -311,6 +311,445 @@ export class MysqlAuthStore {
     }));
   }
 
+  async saveAdminPlan(plan) {
+    if (plan.idPlan) {
+      const [result] = await this.pool.execute(
+        'UPDATE Planes SET nombrePlan = ?, tipoPlan = ?, descripcion = ?, duracionDias = ?, precio = ?, incluyeEntrenador = ?, maxVisitasDiarias = ?, estadoPlan = ? WHERE idPlan = ?',
+        [
+          plan.nombrePlan,
+          plan.tipoPlan,
+          plan.descripcion,
+          plan.duracionDias,
+          plan.precio,
+          plan.incluyeEntrenador,
+          plan.maxVisitasDiarias,
+          plan.estadoPlan,
+          plan.idPlan
+        ]
+      );
+      if (!result.affectedRows) {
+        const notFound = new Error('No se encontró el plan solicitado.');
+        notFound.statusCode = 404;
+        throw notFound;
+      }
+      return { idPlan: plan.idPlan, mensaje: 'Plan actualizado correctamente.' };
+    }
+
+    const [result] = await this.pool.execute(
+      'INSERT INTO Planes (nombrePlan, tipoPlan, descripcion, duracionDias, precio, incluyeEntrenador, maxVisitasDiarias, estadoPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        plan.nombrePlan,
+        plan.tipoPlan,
+        plan.descripcion,
+        plan.duracionDias,
+        plan.precio,
+        plan.incluyeEntrenador,
+        plan.maxVisitasDiarias,
+        plan.estadoPlan
+      ]
+    );
+    return { idPlan: result.insertId, mensaje: 'Plan creado correctamente.' };
+  }
+
+  async listAdminSpecialties() {
+    const [rows] = await this.pool.query(
+      'SELECT idEspecialidad, nombreEspecialidad, descripcion FROM Especialidad ORDER BY nombreEspecialidad'
+    );
+    return rows;
+  }
+
+  async saveAdminSpecialty(specialty) {
+    if (specialty.idEspecialidad) {
+      const [result] = await this.pool.execute(
+        'UPDATE Especialidad SET nombreEspecialidad = ?, descripcion = ? WHERE idEspecialidad = ?',
+        [specialty.nombreEspecialidad, specialty.descripcion, specialty.idEspecialidad]
+      );
+      if (!result.affectedRows) {
+        const notFound = new Error('No se encontró la especialidad solicitada.');
+        notFound.statusCode = 404;
+        throw notFound;
+      }
+      return { idEspecialidad: specialty.idEspecialidad, mensaje: 'Especialidad actualizada correctamente.' };
+    }
+    const [result] = await this.pool.execute(
+      'INSERT INTO Especialidad (nombreEspecialidad, descripcion) VALUES (?, ?)',
+      [specialty.nombreEspecialidad, specialty.descripcion]
+    );
+    return { idEspecialidad: result.insertId, mensaje: 'Especialidad creada correctamente.' };
+  }
+
+  async listAdminTrainerCertifications() {
+    const [rows] = await this.pool.query(`
+      SELECT
+        ee.idEspecialidadEntrenador,
+        ee.cedulaEntrenador,
+        CONCAT(e.nombreEntrenador, ' ', e.apellidoEntrenador) AS entrenador,
+        ee.idEspecialidad,
+        es.nombreEspecialidad,
+        ee.nivelCertificacion,
+        DATE_FORMAT(ee.fechaCertificacion, '%Y-%m-%d') AS fechaCertificacion
+      FROM EspecialidadEntrenador ee
+      INNER JOIN Entrenador e ON e.cedulaEntrenador = ee.cedulaEntrenador
+      INNER JOIN Especialidad es ON es.idEspecialidad = ee.idEspecialidad
+      ORDER BY entrenador, nombreEspecialidad
+    `);
+    return rows;
+  }
+
+  async saveAdminTrainerCertification(certification) {
+    const [existing] = await this.pool.execute(
+      'SELECT idEspecialidadEntrenador FROM EspecialidadEntrenador WHERE cedulaEntrenador = ? AND idEspecialidad = ?',
+      [certification.cedulaEntrenador, certification.idEspecialidad]
+    );
+    if (existing.length) {
+      await this.pool.execute(
+        'UPDATE EspecialidadEntrenador SET nivelCertificacion = ?, fechaCertificacion = ? WHERE idEspecialidadEntrenador = ?',
+        [certification.nivelCertificacion, certification.fechaCertificacion, existing[0].idEspecialidadEntrenador]
+      );
+      return { idEspecialidadEntrenador: existing[0].idEspecialidadEntrenador, mensaje: 'Certificación actualizada correctamente.' };
+    }
+    const [result] = await this.pool.execute(
+      'INSERT INTO EspecialidadEntrenador (cedulaEntrenador, idEspecialidad, nivelCertificacion, fechaCertificacion) VALUES (?, ?, ?, ?)',
+      [
+        certification.cedulaEntrenador,
+        certification.idEspecialidad,
+        certification.nivelCertificacion,
+        certification.fechaCertificacion
+      ]
+    );
+    return { idEspecialidadEntrenador: result.insertId, mensaje: 'Certificación registrada correctamente.' };
+  }
+
+  async listAdminSchedules() {
+    const [rows] = await this.pool.query(`
+      SELECT
+        h.idHorario,
+        h.cedulaEntrenador,
+        CONCAT(e.nombreEntrenador, ' ', e.apellidoEntrenador) AS entrenador,
+        h.idEspecialidad,
+        es.nombreEspecialidad,
+        h.diaSemana,
+        TIME_FORMAT(h.horaInicio, '%H:%i') AS horaInicio,
+        TIME_FORMAT(h.horaFin, '%H:%i') AS horaFin,
+        h.zonaGimnasio,
+        h.cupoMaximo,
+        h.cuposOcupados,
+        h.estadoHorario
+      FROM HorarioEntrenador h
+      INNER JOIN Entrenador e ON e.cedulaEntrenador = h.cedulaEntrenador
+      INNER JOIN Especialidad es ON es.idEspecialidad = h.idEspecialidad
+      ORDER BY FIELD(h.diaSemana, 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO', 'DOMINGO'),
+        h.horaInicio, entrenador
+    `);
+    return rows.map((row) => ({ ...row, cupoMaximo: Number(row.cupoMaximo), cuposOcupados: Number(row.cuposOcupados) }));
+  }
+
+  async saveAdminSchedule(schedule) {
+    return withTransaction(this.pool, async (conn) => {
+      const [overlaps] = await conn.execute(
+        `SELECT idHorario FROM HorarioEntrenador
+         WHERE cedulaEntrenador = ? AND diaSemana = ? AND estadoHorario <> 'INACTIVO'
+           AND horaInicio < ? AND horaFin > ? AND (? IS NULL OR idHorario <> ?) LIMIT 1`,
+        [
+          schedule.cedulaEntrenador,
+          schedule.diaSemana,
+          schedule.horaFin,
+          schedule.horaInicio,
+          schedule.idHorario,
+          schedule.idHorario
+        ]
+      );
+      if (overlaps.length) {
+        const conflict = new Error('El entrenador ya tiene un horario que se cruza en ese día.');
+        conflict.statusCode = 409;
+        throw conflict;
+      }
+
+      let occupied = 0;
+      if (schedule.idHorario) {
+        const [current] = await conn.execute(
+          'SELECT cuposOcupados FROM HorarioEntrenador WHERE idHorario = ? FOR UPDATE',
+          [schedule.idHorario]
+        );
+        if (!current.length) {
+          const notFound = new Error('No se encontró el horario solicitado.');
+          notFound.statusCode = 404;
+          throw notFound;
+        }
+        occupied = Number(current[0].cuposOcupados);
+        if (schedule.cupoMaximo < occupied) {
+          const conflict = new Error('El cupo máximo no puede ser menor que las plazas ya ocupadas.');
+          conflict.statusCode = 409;
+          throw conflict;
+        }
+        const state = schedule.estadoHorario === 'INACTIVO'
+          ? 'INACTIVO'
+          : occupied >= schedule.cupoMaximo
+            ? 'LLENO'
+            : 'DISPONIBLE';
+        await conn.execute(
+          'UPDATE HorarioEntrenador SET cedulaEntrenador = ?, idEspecialidad = ?, diaSemana = ?, horaInicio = ?, horaFin = ?, zonaGimnasio = ?, cupoMaximo = ?, estadoHorario = ? WHERE idHorario = ?',
+          [
+            schedule.cedulaEntrenador,
+            schedule.idEspecialidad,
+            schedule.diaSemana,
+            schedule.horaInicio,
+            schedule.horaFin,
+            schedule.zonaGimnasio,
+            schedule.cupoMaximo,
+            state,
+            schedule.idHorario
+          ]
+        );
+        return { idHorario: schedule.idHorario, mensaje: 'Horario actualizado correctamente.' };
+      }
+
+      const [result] = await conn.execute(
+        'INSERT INTO HorarioEntrenador (cedulaEntrenador, idEspecialidad, diaSemana, horaInicio, horaFin, zonaGimnasio, cupoMaximo, estadoHorario) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          schedule.cedulaEntrenador,
+          schedule.idEspecialidad,
+          schedule.diaSemana,
+          schedule.horaInicio,
+          schedule.horaFin,
+          schedule.zonaGimnasio,
+          schedule.cupoMaximo,
+          schedule.estadoHorario
+        ]
+      );
+      return { idHorario: result.insertId, mensaje: 'Horario creado correctamente.' };
+    });
+  }
+
+  async listAdminAssignments() {
+    const [rows] = await this.pool.query(`
+      SELECT
+        a.idAsignacion,
+        a.cedulaSocio,
+        CONCAT(s.nombreSocio, ' ', s.apellidoSocio) AS socio,
+        a.idHorario,
+        CONCAT(e.nombreEntrenador, ' ', e.apellidoEntrenador) AS entrenador,
+        es.nombreEspecialidad,
+        h.diaSemana,
+        TIME_FORMAT(h.horaInicio, '%H:%i') AS horaInicio,
+        TIME_FORMAT(h.horaFin, '%H:%i') AS horaFin,
+        DATE_FORMAT(a.fechaAsignacion, '%Y-%m-%d') AS fechaAsignacion,
+        a.estadoAsignacion,
+        a.observaciones
+      FROM AsignacionEntrenador a
+      INNER JOIN Socio s ON s.cedulaSocio = a.cedulaSocio
+      INNER JOIN HorarioEntrenador h ON h.idHorario = a.idHorario
+      INNER JOIN Entrenador e ON e.cedulaEntrenador = h.cedulaEntrenador
+      INNER JOIN Especialidad es ON es.idEspecialidad = h.idEspecialidad
+      ORDER BY a.fechaAsignacion DESC, a.idAsignacion DESC
+      LIMIT 200
+    `);
+    return rows;
+  }
+
+  async createAdminAssignment(assignment) {
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.query(
+        'CALL sp_asignar_entrenador(?, ?, ?, @idAsignacion)',
+        [assignment.cedulaSocio, assignment.idHorario, assignment.observaciones]
+      );
+      const [rows] = await conn.query('SELECT @idAsignacion AS idAsignacion');
+      return { idAsignacion: rows[0].idAsignacion, mensaje: 'Socio asignado al horario correctamente.' };
+    } catch (err) {
+      if (err.sqlState === '45000' || err.code === 'ER_DUP_ENTRY') {
+        const conflict = new Error(err.message);
+        conflict.statusCode = 409;
+        throw conflict;
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
+  async updateAdminAssignment(idAsignacion, update) {
+    return this.updateAssignment(idAsignacion, null, update);
+  }
+
+  async updateTrainerAssignment(idAsignacion, cedulaEntrenador, update) {
+    return this.updateAssignment(idAsignacion, cedulaEntrenador, update);
+  }
+
+  async updateAssignment(idAsignacion, cedulaEntrenador, update) {
+    return withTransaction(this.pool, async (conn) => {
+      const [rows] = await conn.execute(
+        `SELECT a.estadoAsignacion
+         FROM AsignacionEntrenador a
+         INNER JOIN HorarioEntrenador h ON h.idHorario = a.idHorario
+         WHERE a.idAsignacion = ? AND (? IS NULL OR h.cedulaEntrenador = ?)
+         FOR UPDATE`,
+        [idAsignacion, cedulaEntrenador, cedulaEntrenador]
+      );
+      if (!rows.length) {
+        const notFound = new Error('No se encontró la sesión asignada a este usuario.');
+        notFound.statusCode = 404;
+        throw notFound;
+      }
+      if (rows[0].estadoAsignacion !== 'ACTIVA' && update.estadoAsignacion === 'ACTIVA') {
+        const conflict = new Error('Una sesión finalizada o cancelada no se puede reactivar.');
+        conflict.statusCode = 409;
+        throw conflict;
+      }
+      await conn.execute(
+        'UPDATE AsignacionEntrenador SET estadoAsignacion = ?, observaciones = ? WHERE idAsignacion = ?',
+        [update.estadoAsignacion, update.observaciones, idAsignacion]
+      );
+      return { mensaje: 'Sesión actualizada correctamente.' };
+    });
+  }
+
+  async listAdminAnalytics() {
+    const [planes, ingresosMensuales, estadosSuscripcion, sociosActivos, horarios] = await Promise.all([
+      this.pool.query('SELECT * FROM vw_rendimiento_planes ORDER BY ingresosTotales DESC'),
+      this.pool.query('SELECT * FROM vw_ingresos_mensuales ORDER BY periodo DESC, totalRecaudado DESC'),
+      this.pool.query('SELECT * FROM vw_estado_suscripciones ORDER BY fechaFin ASC LIMIT 200'),
+      this.pool.query('SELECT * FROM vw_socios_activos ORDER BY visitasMesActual DESC LIMIT 200'),
+      this.pool.query('SELECT * FROM vw_horarios_entrenadores ORDER BY cuposDisponibles ASC LIMIT 200')
+    ]);
+    return {
+      planes: planes[0].map((row) => ({
+        ...row,
+        precioLista: Number(row.precioLista),
+        totalSuscripciones: Number(row.totalSuscripciones),
+        suscripcionesActivas: Number(row.suscripcionesActivas),
+        suscripcionesVencidas: Number(row.suscripcionesVencidas),
+        ingresosTotales: Number(row.ingresosTotales)
+      })),
+      ingresosMensuales: ingresosMensuales[0].map((row) => ({
+        ...row,
+        cantidadPagos: Number(row.cantidadPagos),
+        totalRecaudado: Number(row.totalRecaudado)
+      })),
+      estadosSuscripcion: estadosSuscripcion[0],
+      sociosActivos: sociosActivos[0].map((row) => ({ ...row, visitasMesActual: Number(row.visitasMesActual) })),
+      horarios: horarios[0].map((row) => ({
+        ...row,
+        cuposOcupados: Number(row.cuposOcupados),
+        cupoMaximo: Number(row.cupoMaximo),
+        cuposDisponibles: Number(row.cuposDisponibles)
+      }))
+    };
+  }
+
+  async listAdminAudit() {
+    const [rows] = await this.pool.query(`
+      SELECT idAuditoria, tablaAfectada, operacion, idRegistro, usuarioDB,
+        DATE_FORMAT(fechaEvento, '%Y-%m-%d %H:%i:%s') AS fechaEvento,
+        datosAnteriores, datosNuevos
+      FROM Auditoria
+      ORDER BY fechaEvento DESC, idAuditoria DESC
+      LIMIT 200
+    `);
+    return rows;
+  }
+
+  async listAdminAlerts() {
+    const [rows] = await this.pool.query(`
+      SELECT idAlerta, tipoAlerta, prioridad, cedulaSocio, mensaje, estadoAlerta,
+        DATE_FORMAT(fechaAlerta, '%Y-%m-%d %H:%i:%s') AS fechaAlerta
+      FROM AlertaSistema
+      ORDER BY FIELD(prioridad, 'CRITICA', 'ALTA', 'MEDIA', 'BAJA'), fechaAlerta DESC
+      LIMIT 200
+    `);
+    return rows;
+  }
+
+  async updateAdminAlert(idAlerta, estadoAlerta) {
+    const [result] = await this.pool.execute(
+      'UPDATE AlertaSistema SET estadoAlerta = ? WHERE idAlerta = ?',
+      [estadoAlerta, idAlerta]
+    );
+    if (!result.affectedRows) {
+      const [rows] = await this.pool.execute(
+        'SELECT idAlerta FROM AlertaSistema WHERE idAlerta = ?',
+        [idAlerta]
+      );
+      if (rows.length) {
+        return { mensaje: 'Estado de alerta actualizado correctamente.' };
+      }
+      const notFound = new Error('No se encontró la alerta solicitada.');
+      notFound.statusCode = 404;
+      throw notFound;
+    }
+    return { mensaje: 'Estado de alerta actualizado correctamente.' };
+  }
+
+  async getMemberPortal(cedulaSocio) {
+    const [profileRows, subscriptionRows, trainerRows, paymentRows, attendanceRows] = await Promise.all([
+      this.pool.execute(
+        `SELECT cedulaSocio AS cedula, nombreSocio AS nombre, apellidoSocio AS apellido,
+          telefonoSocio AS telefono, correoSocio AS correo, estadoSocio AS estado
+         FROM Socio WHERE cedulaSocio = ?`,
+        [cedulaSocio]
+      ),
+      this.pool.execute(
+        'SELECT * FROM vw_socio_mi_suscripcion WHERE cedulaSocio = ? ORDER BY fechaFin DESC',
+        [cedulaSocio]
+      ),
+      this.pool.execute(
+        'SELECT * FROM vw_socio_mi_entrenador WHERE cedulaSocio = ? ORDER BY fechaAsignacion DESC',
+        [cedulaSocio]
+      ),
+      this.pool.execute(
+        `SELECT * FROM vw_socio_mis_pagos WHERE cedulaSocio = ?
+         ORDER BY fechaPago DESC, idPago DESC LIMIT 100`,
+        [cedulaSocio]
+      ),
+      this.pool.execute(
+        `SELECT idAsistencia, fechaHoraEntrada, fechaHoraSalida, minutosEstancia, metodoAcceso
+         FROM vw_socio_mi_asistencia WHERE cedulaSocio = ?
+         ORDER BY fechaHoraEntrada DESC LIMIT 100`,
+        [cedulaSocio]
+      )
+    ]);
+    return {
+      perfil: profileRows[0][0] || null,
+      suscripciones: subscriptionRows[0],
+      entrenadores: trainerRows[0],
+      pagos: paymentRows[0],
+      asistencias: attendanceRows[0]
+    };
+  }
+
+  async getTrainerPortal(cedulaEntrenador) {
+    const [profileRows, specialtyRows, scheduleRows, assignmentRows] = await Promise.all([
+      this.pool.execute(
+        `SELECT cedulaEntrenador AS cedula, nombreEntrenador AS nombre,
+          apellidoEntrenador AS apellido, telefonoEntrenador AS telefono,
+          correoEntrenador AS correo, estadoEntrenador AS estado
+         FROM Entrenador WHERE cedulaEntrenador = ?`,
+        [cedulaEntrenador]
+      ),
+      this.pool.execute(
+        `SELECT es.idEspecialidad, es.nombreEspecialidad, ee.nivelCertificacion, ee.fechaCertificacion
+         FROM EspecialidadEntrenador ee
+         INNER JOIN Especialidad es ON es.idEspecialidad = ee.idEspecialidad
+         WHERE ee.cedulaEntrenador = ? ORDER BY es.nombreEspecialidad`,
+        [cedulaEntrenador]
+      ),
+      this.pool.execute(
+        'SELECT * FROM vw_entrenador_mis_horarios WHERE cedulaEntrenador = ? ORDER BY diaSemana, horaInicio',
+        [cedulaEntrenador]
+      ),
+      this.pool.execute(
+        'SELECT * FROM vw_entrenador_mis_socios WHERE cedulaEntrenador = ? ORDER BY diaSemana, horaInicio',
+        [cedulaEntrenador]
+      )
+    ]);
+    return {
+      perfil: profileRows[0][0] || null,
+      especialidades: specialtyRows[0],
+      horarios: scheduleRows[0],
+      sesiones: assignmentRows[0]
+    };
+  }
+
   async listAdminSubscriptions() {
     const [rows] = await this.pool.query(`
       SELECT
@@ -398,6 +837,73 @@ export class MysqlAuthStore {
         throw invalidPayment;
       }
       throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
+  async listAdminAttendance() {
+    const [rows] = await this.pool.query(`
+      SELECT
+        a.idAsistencia,
+        a.cedulaSocio,
+        CONCAT(s.nombreSocio, ' ', s.apellidoSocio) AS nombreSocio,
+        a.idSuscripcion,
+        DATE_FORMAT(a.fechaHoraEntrada, '%Y-%m-%d %H:%i:%s') AS fechaHoraEntrada,
+        DATE_FORMAT(a.fechaHoraSalida, '%Y-%m-%d %H:%i:%s') AS fechaHoraSalida,
+        a.metodoAcceso,
+        (a.fechaHoraSalida IS NULL) AS abierta
+      FROM Asistencia a
+      INNER JOIN Socio s ON s.cedulaSocio = a.cedulaSocio
+      ORDER BY a.fechaHoraEntrada DESC
+      LIMIT 100
+    `);
+    return rows.map((row) => ({ ...row, abierta: Boolean(row.abierta) }));
+  }
+
+  async listAdminPeakHours() {
+    const [rows] = await this.pool.query(
+      'SELECT diaSemana, horaDelDia, totalEntradas, promedioMinutosEstancia FROM vw_horas_pico_asistencia'
+    );
+    return rows.map((row) => ({
+      ...row,
+      horaDelDia: Number(row.horaDelDia),
+      totalEntradas: Number(row.totalEntradas),
+      promedioMinutosEstancia: row.promedioMinutosEstancia === null
+        ? null
+        : Number(row.promedioMinutosEstancia)
+    }));
+  }
+
+  async registerAdminEntry({ cedulaSocio, metodoAcceso }) {
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.query(
+        'CALL sp_registrar_entrada(?, ?, @idAsistencia, @permitido, @mensaje)',
+        [cedulaSocio, metodoAcceso]
+      );
+      const [rows] = await conn.query(
+        'SELECT @idAsistencia AS idAsistencia, @permitido AS permitido, @mensaje AS mensaje'
+      );
+      return {
+        ...rows[0],
+        permitido: Boolean(rows[0].permitido)
+      };
+    } finally {
+      conn.release();
+    }
+  }
+
+  async registerAdminExit(cedulaSocio) {
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.query(
+        'CALL sp_registrar_salida(?, @mensaje)',
+        [cedulaSocio]
+      );
+      const [rows] = await conn.query('SELECT @mensaje AS mensaje');
+      const registrada = rows[0].mensaje === 'Salida registrada correctamente.';
+      return { registrada, mensaje: rows[0].mensaje };
     } finally {
       conn.release();
     }

@@ -52,7 +52,8 @@
           <input id="reg-username" type="text" minlength="4" maxlength="40" placeholder="Ej. andrea.gomez" required />
 
           <label for="reg-email">Correo electrónico</label>
-          <input id="reg-email" type="email" placeholder="nombre@correo.com" required />
+          <input id="reg-email" type="email" maxlength="100" autocomplete="email" placeholder="nombre@dominio.com" aria-describedby="reg-email-feedback" required />
+          <p id="reg-email-feedback" class="field-feedback hidden" role="status" aria-live="polite"></p>
 
           <label for="reg-password">Contraseña (mínimo 8 caracteres)</label>
           <input id="reg-password" type="password" minlength="8" required />
@@ -66,23 +67,40 @@
     </section>
 
     <!-- Vista de Sesión Iniciada según Rol ANSI -->
-    <section id="session-card" class="card hidden">
-      <header class="session-header">
-        <div>
-          <span id="session-role-badge" class="badge"></span>
-          <h2 id="session-title"></h2>
-          <p id="session-user-meta" class="subtitle"></p>
+    <section id="session-card" class="session-layout hidden">
+      <aside id="admin-sidebar" class="admin-sidebar hidden" aria-label="Panel lateral de administración">
+        <div class="admin-sidebar-heading">
+          <span class="badge">Gestión administrativa</span>
+          <h2>Panel de administración</h2>
         </div>
-        <button type="button" id="btn-logout" class="btn secondary">Cerrar Sesión</button>
-      </header>
+        <nav class="admin-tabs" aria-label="Módulos de administración">
+          <button type="button" class="admin-tab active" data-admin-module="personas" aria-pressed="true">Personas</button>
+          <button type="button" class="admin-tab" data-admin-module="planes" aria-pressed="false">Planes y pagos</button>
+          <button type="button" class="admin-tab" data-admin-module="equipo" aria-pressed="false">Especialidades</button>
+          <button type="button" class="admin-tab" data-admin-module="horarios" aria-pressed="false">Horarios</button>
+          <button type="button" class="admin-tab" data-admin-module="asignaciones" aria-pressed="false">Asignaciones</button>
+          <button type="button" class="admin-tab" data-admin-module="asistencia" aria-pressed="false">Visitas y horas pico</button>
+          <button type="button" class="admin-tab" data-admin-module="reportes" aria-pressed="false">Reportes y control</button>
+        </nav>
+      </aside>
 
-      <p id="session-desc" class="session-desc"></p>
-      <div class="modules-box">
-        <h3>Módulos habilitados para este nivel externo ANSI</h3>
-        <ul id="session-modules"></ul>
-      </div>
+      <div class="card session-main">
+        <header class="session-header">
+          <div>
+            <span id="session-role-badge" class="badge"></span>
+            <h2 id="session-title"></h2>
+            <p id="session-user-meta" class="subtitle"></p>
+          </div>
+          <button type="button" id="btn-logout" class="btn secondary">Cerrar Sesión</button>
+        </header>
 
-      <section id="admin-panel" class="admin-panel hidden" aria-labelledby="admin-panel-title">
+        <p id="session-desc" class="session-desc"></p>
+        <div id="session-modules-box" class="modules-box">
+          <h3>Módulos habilitados para este nivel externo ANSI</h3>
+          <ul id="session-modules"></ul>
+        </div>
+
+        <section id="admin-panel" class="admin-panel hidden" aria-labelledby="admin-panel-title">
         <div class="admin-heading">
           <div>
             <span class="badge">Gestión administrativa</span>
@@ -94,12 +112,8 @@
 
         <div id="admin-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
 
-        <nav class="admin-tabs" aria-label="Módulos de administración">
-          <button type="button" class="admin-tab active" data-admin-module="personas">Personas</button>
-          <button type="button" class="admin-tab" data-admin-module="planes">Planes y suscripciones</button>
-        </nav>
-
-        <div id="admin-people-module" class="admin-module">
+        <div class="admin-content">
+          <div id="admin-people-module" class="admin-module">
         <div class="admin-toolbar">
           <label>
             Filtrar por tipo
@@ -139,11 +153,13 @@
             </label>
             <label>
               Teléfono
-              <input id="admin-telefono" type="tel" placeholder="0414-1234567" pattern="\d{4}-\d{7}" required />
+              <input id="admin-telefono" type="tel" inputmode="tel" autocomplete="tel" maxlength="12" placeholder="0414-1234567" pattern="\d{4}-\d{7}" aria-describedby="admin-telefono-feedback" required />
+              <span id="admin-telefono-feedback" class="field-feedback hidden" role="status" aria-live="polite"></span>
             </label>
             <label>
               Correo electrónico
-              <input id="admin-correo" type="email" maxlength="100" />
+              <input id="admin-correo" type="email" maxlength="100" autocomplete="email" placeholder="nombre@dominio.com" aria-describedby="admin-correo-feedback" />
+              <span id="admin-correo-feedback" class="field-feedback hidden" role="status" aria-live="polite"></span>
             </label>
             <label>
               Fecha de nacimiento
@@ -184,7 +200,8 @@
               </label>
               <label>
                 Teléfono
-                <input id="admin-contacto-telefono" type="tel" placeholder="0414-1234567" pattern="\d{4}-\d{7}" required />
+                <input id="admin-contacto-telefono" type="tel" inputmode="tel" autocomplete="tel" maxlength="12" placeholder="0414-1234567" pattern="\d{4}-\d{7}" aria-describedby="admin-contacto-telefono-feedback" required />
+                <span id="admin-contacto-telefono-feedback" class="field-feedback hidden" role="status" aria-live="polite"></span>
               </label>
               <label>
                 Parentesco
@@ -215,6 +232,54 @@
 
         <div id="admin-plans-module" class="admin-module hidden">
           <div class="admin-plan-intro">
+            <h4>Catálogo de planes</h4>
+            <p class="subtitle">Los planes en uso se conservan; puedes editarlos o inactivarlos sin borrar su historial.</p>
+          </div>
+          <form id="admin-plan-form" class="admin-person-form admin-plan-form">
+            <input id="admin-plan-id" type="hidden" />
+            <div class="admin-fields-grid">
+              <label>Nombre<input id="admin-plan-name" type="text" maxlength="50" required /></label>
+              <label>
+                Tipo
+                <select id="admin-plan-type" required>
+                  <option value="PASE_DIARIO">Pase diario</option>
+                  <option value="MENSUAL">Mensual</option>
+                  <option value="TRIMESTRAL">Trimestral</option>
+                  <option value="SEMESTRAL">Semestral</option>
+                  <option value="ANUAL">Anual</option>
+                  <option value="ESTUDIANTIL">Estudiantil</option>
+                  <option value="CORPORATIVO">Corporativo</option>
+                </select>
+              </label>
+              <label>Duración (días)<input id="admin-plan-days" type="number" min="1" step="1" required /></label>
+              <label>Precio<input id="admin-plan-price" type="number" min="0.01" step="0.01" required /></label>
+              <label>Visitas máximas por día<input id="admin-plan-visits" type="number" min="1" max="255" step="1" required /></label>
+              <label>
+                Estado
+                <select id="admin-plan-status" required>
+                  <option value="ACTIVO">Activo</option>
+                  <option value="INACTIVO">Inactivo</option>
+                </select>
+              </label>
+              <label class="admin-checkbox admin-field-wide">
+                <input id="admin-plan-trainer" type="checkbox" />
+                Incluye entrenador
+              </label>
+              <label class="admin-field-wide">Descripción<textarea id="admin-plan-description" maxlength="250" rows="2" required></textarea></label>
+            </div>
+            <div class="admin-actions">
+              <button id="admin-save-plan" type="submit" class="btn primary">Guardar plan</button>
+              <button id="admin-cancel-plan" type="button" class="btn secondary hidden">Cancelar edición</button>
+            </div>
+          </form>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Plan</th><th>Tipo</th><th>Duración</th><th>Precio</th><th>Entrenador</th><th>Visitas/día</th><th>Estado</th><th>Acciones</th></tr></thead>
+              <tbody id="admin-catalog-plans-list"></tbody>
+            </table>
+          </div>
+
+          <div class="admin-plan-intro admin-section-gap">
             <h4>Contratar un plan para un socio</h4>
             <p class="subtitle">Al registrar el pago como completado, la suscripción se activa y se genera una factura. La opción de renovación automática solo guarda la preferencia; todavía no procesa cobros automáticos.</p>
           </div>
@@ -276,7 +341,286 @@
             <p id="admin-empty-subscriptions" class="admin-empty hidden">Todavía no hay suscripciones registradas.</p>
           </div>
         </div>
-      </section>
+
+        <div id="admin-attendance-module" class="admin-module hidden">
+          <div class="admin-plan-intro">
+            <h4>Registro de visitas</h4>
+            <p class="subtitle">El sistema valida el estado del socio, la vigencia de su suscripción y el límite de visitas de su plan.</p>
+          </div>
+          <form id="admin-attendance-form" class="admin-person-form admin-plan-form">
+            <div class="admin-fields-grid">
+              <label>
+                Socio
+                <select id="attendance-member" required></select>
+              </label>
+              <label>
+                Método de acceso
+                <select id="attendance-method" required>
+                  <option value="QR">Código QR</option>
+                  <option value="CARNET">Carnet</option>
+                  <option value="HUELLA">Huella</option>
+                  <option value="CEDULA">Cédula</option>
+                </select>
+              </label>
+            </div>
+            <button type="submit" id="admin-register-entry" class="btn primary">Registrar entrada</button>
+          </form>
+
+          <div class="admin-plan-intro">
+            <h4>Visitas recientes</h4>
+            <p class="subtitle">Se muestran las últimas 100 entradas; las visitas abiertas permiten registrar la salida.</p>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Socio</th>
+                  <th scope="col">Entrada</th>
+                  <th scope="col">Salida</th>
+                  <th scope="col">Método</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col"><span class="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
+              <tbody id="admin-attendance-list"></tbody>
+            </table>
+            <p id="admin-empty-attendance" class="admin-empty hidden">Todavía no hay visitas registradas.</p>
+          </div>
+
+          <div class="admin-plan-intro admin-peak-heading">
+            <h4>Horas pico recurrentes</h4>
+            <p class="subtitle">Entradas agrupadas por día de la semana y hora, a partir de todo el historial disponible.</p>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Día</th>
+                  <th scope="col">Hora</th>
+                  <th scope="col">Entradas</th>
+                  <th scope="col">Estancia promedio</th>
+                </tr>
+              </thead>
+              <tbody id="admin-peak-hours-list"></tbody>
+            </table>
+            <p id="admin-empty-peak-hours" class="admin-empty hidden">No hay datos de asistencia suficientes para mostrar horas pico.</p>
+          </div>
+        </div>
+
+        <div id="admin-staff-module" class="admin-module hidden">
+          <div class="admin-plan-intro">
+            <h4>Especialidades del gimnasio</h4>
+            <p class="subtitle">Administra las disciplinas disponibles y la certificación de cada entrenador.</p>
+          </div>
+          <form id="admin-specialty-form" class="admin-person-form">
+            <input id="admin-specialty-id" type="hidden" />
+            <div class="admin-fields-grid">
+              <label>
+                Nombre de especialidad
+                <input id="admin-specialty-name" type="text" maxlength="50" required />
+              </label>
+              <label class="admin-field-wide">
+                Descripción
+                <input id="admin-specialty-description" type="text" maxlength="200" required />
+              </label>
+            </div>
+            <div class="admin-actions">
+              <button id="admin-save-specialty" type="submit" class="btn primary">Guardar especialidad</button>
+              <button id="admin-cancel-specialty" type="button" class="btn secondary hidden">Cancelar edición</button>
+            </div>
+          </form>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Especialidad</th><th>Descripción</th><th>Acciones</th></tr></thead>
+              <tbody id="admin-specialties-list"></tbody>
+            </table>
+          </div>
+
+          <div class="admin-plan-intro admin-section-gap">
+            <h4>Certificaciones de entrenadores</h4>
+          </div>
+          <form id="admin-certification-form" class="admin-person-form">
+            <div class="admin-fields-grid">
+              <label>Entrenador<select id="admin-cert-trainer" required></select></label>
+              <label>Especialidad<select id="admin-cert-specialty" required></select></label>
+              <label>
+                Nivel
+                <select id="admin-cert-level" required>
+                  <option value="BASICO">Básico</option>
+                  <option value="INTERMEDIO">Intermedio</option>
+                  <option value="AVANZADO">Avanzado</option>
+                  <option value="MASTER">Máster</option>
+                </select>
+              </label>
+              <label>Fecha de certificación<input id="admin-cert-date" type="date" /></label>
+            </div>
+            <button type="submit" class="btn primary">Guardar certificación</button>
+          </form>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Entrenador</th><th>Especialidad</th><th>Nivel</th><th>Fecha</th></tr></thead>
+              <tbody id="admin-certifications-list"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="admin-schedule-module" class="admin-module hidden">
+          <div class="admin-plan-intro">
+            <h4>Horarios y cupos</h4>
+            <p class="subtitle">Los horarios no pueden solaparse para el mismo entrenador y día. Los cupos ocupados no se pueden reducir.</p>
+          </div>
+          <form id="admin-schedule-form" class="admin-person-form">
+            <input id="admin-schedule-id" type="hidden" />
+            <div class="admin-fields-grid">
+              <label>Entrenador<select id="admin-schedule-trainer" required></select></label>
+              <label>Especialidad<select id="admin-schedule-specialty" required></select></label>
+              <label>
+                Día
+                <select id="admin-schedule-day" required>
+                  <option value="LUNES">Lunes</option>
+                  <option value="MARTES">Martes</option>
+                  <option value="MIERCOLES">Miércoles</option>
+                  <option value="JUEVES">Jueves</option>
+                  <option value="VIERNES">Viernes</option>
+                  <option value="SABADO">Sábado</option>
+                  <option value="DOMINGO">Domingo</option>
+                </select>
+              </label>
+              <label>Hora de inicio<input id="admin-schedule-start" type="time" required /></label>
+              <label>Hora de fin<input id="admin-schedule-end" type="time" required /></label>
+              <label>Zona del gimnasio<input id="admin-schedule-zone" type="text" maxlength="50" required /></label>
+              <label>Cupo máximo<input id="admin-schedule-capacity" type="number" min="1" max="255" value="10" required /></label>
+              <label>
+                Estado
+                <select id="admin-schedule-status" required>
+                  <option value="DISPONIBLE">Disponible</option>
+                  <option value="INACTIVO">Inactivo</option>
+                </select>
+              </label>
+            </div>
+            <div class="admin-actions">
+              <button id="admin-save-schedule" type="submit" class="btn primary">Guardar horario</button>
+              <button id="admin-cancel-schedule" type="button" class="btn secondary hidden">Cancelar edición</button>
+            </div>
+          </form>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Entrenador</th><th>Especialidad</th><th>Día</th><th>Horario</th><th>Zona</th><th>Cupos</th><th>Estado</th><th>Acciones</th></tr></thead>
+              <tbody id="admin-schedules-list"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="admin-assignment-module" class="admin-module hidden">
+          <div class="admin-plan-intro">
+            <h4>Asignar socio a un horario</h4>
+            <p class="subtitle">Solo se asignan socios activos con una suscripción vigente que incluya entrenador y horarios con cupos disponibles.</p>
+          </div>
+          <form id="admin-assignment-form" class="admin-person-form">
+            <div class="admin-fields-grid">
+              <label>Socio<select id="admin-assignment-member" required></select></label>
+              <label>Horario disponible<select id="admin-assignment-schedule" required></select></label>
+              <label class="admin-field-wide">Objetivo u observaciones<textarea id="admin-assignment-notes" maxlength="200" rows="2"></textarea></label>
+            </div>
+            <button type="submit" id="admin-create-assignment" class="btn primary">Crear asignación</button>
+          </form>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Socio</th><th>Entrenador</th><th>Especialidad</th><th>Horario</th><th>Asignada</th><th>Estado</th><th>Observaciones</th><th>Acciones</th></tr></thead>
+              <tbody id="admin-assignments-list"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="admin-reports-module" class="admin-module hidden">
+          <div class="admin-plan-intro">
+            <h4>Indicadores del gimnasio</h4>
+            <p class="subtitle">Resumen generado a partir de pagos, suscripciones, visitas y ocupación de horarios.</p>
+          </div>
+          <details class="admin-report-section" open>
+            <summary>Rendimiento por plan</summary>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead><tr><th>Plan</th><th>Suscripciones</th><th>Activas</th><th>Vencidas</th><th>Ingresos</th></tr></thead>
+                <tbody id="admin-report-plans"></tbody>
+              </table>
+            </div>
+          </details>
+          <details class="admin-report-section">
+            <summary>Ingresos mensuales</summary>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead><tr><th>Periodo</th><th>Tipo de pago</th><th>Método</th><th>Pagos</th><th>Total recaudado</th></tr></thead>
+                <tbody id="admin-report-revenue"></tbody>
+              </table>
+            </div>
+          </details>
+          <details class="admin-report-section">
+            <summary>Estado de suscripciones</summary>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead><tr><th>Socio</th><th>Plan</th><th>Vence</th><th>Días restantes</th><th>Estado operativo</th></tr></thead>
+                <tbody id="admin-report-subscriptions"></tbody>
+              </table>
+            </div>
+          </details>
+          <details class="admin-report-section">
+            <summary>Socios activos y visitas del mes</summary>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead><tr><th>Socio</th><th>Plan</th><th>Vigencia</th><th>Visitas del mes</th></tr></thead>
+                <tbody id="admin-report-members"></tbody>
+              </table>
+            </div>
+          </details>
+          <div class="admin-plan-intro admin-section-gap">
+            <h4>Alertas del sistema</h4>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Prioridad</th><th>Tipo</th><th>Fecha</th><th>Mensaje</th><th>Estado</th><th>Acciones</th></tr></thead>
+              <tbody id="admin-alerts-list"></tbody>
+            </table>
+            <p id="admin-empty-alerts" class="admin-empty hidden">No hay alertas registradas.</p>
+          </div>
+          <div class="admin-plan-intro admin-section-gap">
+            <h4>Auditoría de cambios</h4>
+            <p class="subtitle">Últimos 200 eventos del registro de auditoría de la base de datos.</p>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead><tr><th>Fecha</th><th>Tabla</th><th>Operación</th><th>Registro</th><th>Usuario DB</th><th>Datos nuevos</th></tr></thead>
+              <tbody id="admin-audit-list"></tbody>
+            </table>
+            <p id="admin-empty-audit" class="admin-empty hidden">Todavía no hay eventos de auditoría.</p>
+          </div>
+        </div>
+        </div>
+        </section>
+
+        <section id="member-portal" class="role-portal hidden" aria-labelledby="member-portal-title">
+          <h3 id="member-portal-title">Mi gimnasio</h3>
+          <div id="member-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+          <div class="portal-grid">
+            <section class="portal-card"><h4>Mi perfil</h4><div id="member-profile"></div></section>
+            <section class="portal-card"><h4>Mis suscripciones</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Plan</th><th>Vigencia</th><th>Estado</th><th>Días restantes</th></tr></thead><tbody id="member-subscriptions"></tbody></table><p id="member-empty-subscriptions" class="admin-empty hidden">No hay suscripciones registradas.</p></div></section>
+            <section class="portal-card"><h4>Mi entrenador</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Entrenador</th><th>Especialidad</th><th>Horario</th><th>Estado</th></tr></thead><tbody id="member-trainers"></tbody></table><p id="member-empty-trainers" class="admin-empty hidden">No hay entrenador asignado.</p></div></section>
+            <section class="portal-card"><h4>Historial de pagos</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Factura</th><th>Plan</th><th>Fecha</th><th>Total</th><th>Estado</th></tr></thead><tbody id="member-payments"></tbody></table><p id="member-empty-payments" class="admin-empty hidden">No hay pagos registrados.</p></div></section>
+            <section class="portal-card"><h4>Mis asistencias</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Entrada</th><th>Salida</th><th>Estancia</th><th>Método</th></tr></thead><tbody id="member-attendance"></tbody></table><p id="member-empty-attendance" class="admin-empty hidden">No hay asistencias registradas.</p></div></section>
+          </div>
+        </section>
+
+        <section id="trainer-portal" class="role-portal hidden" aria-labelledby="trainer-portal-title">
+          <h3 id="trainer-portal-title">Mi actividad como entrenador</h3>
+          <div class="portal-grid">
+            <section class="portal-card"><h4>Mi perfil</h4><div id="trainer-profile"></div></section>
+            <section class="portal-card"><h4>Mis especialidades y certificaciones</h4><div id="trainer-specialties" class="portal-list"></div><p id="trainer-empty-specialties" class="admin-empty hidden">No hay certificaciones registradas.</p></section>
+            <section class="portal-card"><h4>Mis horarios y cupos</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Especialidad</th><th>Día</th><th>Horario</th><th>Zona</th><th>Cupos</th><th>Estado</th></tr></thead><tbody id="trainer-schedules"></tbody></table><p id="trainer-empty-schedules" class="admin-empty hidden">No hay horarios asignados.</p></div></section>
+            <section class="portal-card portal-card-wide"><h4>Mis socios y sesiones</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Socio</th><th>Especialidad</th><th>Horario</th><th>Estado</th><th>Observaciones</th><th>Actualizar sesión</th></tr></thead><tbody id="trainer-sessions"></tbody></table><p id="trainer-empty-sessions" class="admin-empty hidden">No hay socios asignados.</p></div></section>
+          </div>
+          <div id="trainer-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+        </section>
+      </div>
     </section>
   </main>
 

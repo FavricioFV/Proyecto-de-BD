@@ -5,6 +5,32 @@ import { MemoryAuthStore, createDefaultSeed } from '../src/memoryAuthStore.js';
 import { createAppServer } from '../src/server.js';
 
 describe('Verificación de cédula y registro de credenciales', () => {
+  it('crea idempotentemente la cuenta inicial admin y no reemplaza credenciales existentes', async () => {
+    const auth = new AuthService(new MemoryAuthStore());
+
+    const created = await auth.bootstrapDefaultAdministrator('ClaveInicialSegura1');
+    assert.equal(created.created, true);
+    assert.equal((await auth.login({
+      identificador: 'admin',
+      password: 'ClaveInicialSegura1'
+    })).usuario.rol, 'ADMINISTRADOR');
+
+    const existing = await auth.bootstrapDefaultAdministrator('OtraClaveSegura2');
+    assert.equal(existing.created, false);
+    await assert.rejects(
+      () => auth.login({ identificador: 'admin', password: 'OtraClaveSegura2' }),
+      /Credenciales inválidas/
+    );
+  });
+
+  it('requiere una contraseña inicial de al menos ocho caracteres', async () => {
+    const auth = new AuthService(new MemoryAuthStore());
+    await assert.rejects(
+      () => auth.bootstrapDefaultAdministrator('corta'),
+      /ADMIN_DEFAULT_PASSWORD debe tener al menos 8 caracteres/
+    );
+  });
+
   it('rechaza una cédula no asociada al gimnasio', async () => {
     const auth = new AuthService(new MemoryAuthStore());
     const check = await auth.checkCedula('99999999');
@@ -292,6 +318,48 @@ describe('Gestión administrativa de fichas', () => {
       assert.equal(renewal.fechaInicio, expectedRenewalStart.toISOString().slice(0, 10));
       assert.equal(renewal.tipoPago, 'RENOVACION');
 
+      const entryRequest = () => fetch(`${base}/api/admin/asistencias/entrada`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ cedulaSocio: '25000112', metodoAcceso: 'Código QR' })
+      });
+      const firstEntryRes = await entryRequest();
+      const firstEntry = await firstEntryRes.json();
+      assert.equal(firstEntry.permitido, true);
+
+      const duplicateEntryRes = await entryRequest();
+      const duplicateEntry = await duplicateEntryRes.json();
+      assert.equal(duplicateEntry.permitido, false);
+      assert.match(duplicateEntry.mensaje, /entrada activa/);
+
+      const openVisitsRes = await fetch(`${base}/api/admin/asistencias`, { headers });
+      const openVisits = await openVisitsRes.json();
+      assert.equal(openVisits.length, 1);
+      assert.equal(openVisits[0].abierta, true);
+      assert.equal(openVisits[0].metodoAcceso, 'QR');
+
+      const exitRequest = () => fetch(`${base}/api/admin/asistencias/salida`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ cedulaSocio: '25000112' })
+      });
+      const firstExitRes = await exitRequest();
+      assert.equal((await firstExitRes.json()).registrada, true);
+
+      const secondEntryRes = await entryRequest();
+      assert.equal((await secondEntryRes.json()).permitido, true);
+      const secondExitRes = await exitRequest();
+      assert.equal((await secondExitRes.json()).registrada, true);
+
+      const thirdEntryRes = await entryRequest();
+      const thirdEntry = await thirdEntryRes.json();
+      assert.equal(thirdEntry.permitido, false);
+      assert.match(thirdEntry.mensaje, /límite de visitas diarias/);
+
+      const peakHoursRes = await fetch(`${base}/api/admin/horas-pico`, { headers });
+      const peakHours = await peakHoursRes.json();
+      assert.ok(peakHours.some((peak) => peak.totalEntradas === 2));
+
       const subscriptionsRes = await fetch(`${base}/api/admin/suscripciones`, { headers });
       const subscriptions = await subscriptionsRes.json();
       assert.equal(subscriptions.length, 2);
@@ -364,6 +432,179 @@ describe('Gestión administrativa de fichas', () => {
         headers: { Authorization: `Bearer ${login.token}` }
       });
       assert.equal(response.status, 403);
+      const attendanceResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/horas-pico`, {
+        headers: { Authorization: `Bearer ${login.token}` }
+      });
+      assert.equal(attendanceResponse.status, 403);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+describe('Módulos ANSI y portales por rol', () => {
+  it('gestiona especialidades, horarios y sesiones con acceso aislado para socios y entrenadores', async () => {
+    const auth = new AuthService(new MemoryAuthStore());
+    const accounts = [
+      ['15111222', 'valeria.admin', 'valeria.castillo@gimnasio.com', 'AdminPassword1'],
+      ['18452310', 'carlos.trainer', 'carlos.mendoza@gimnasio.com', 'TrainerPassword1'],
+      ['28123456', 'andrea.gomez', 'andrea.gomez@correo.com', 'MemberPassword1']
+    ];
+    for (const [cedula, nombreUsuario, correo, password] of accounts) {
+      await auth.register({
+        cedula,
+        nombreUsuario,
+        correo,
+        password,
+        confirmPassword: password
+      });
+    }
+
+    const tokens = {};
+    for (const [, nombreUsuario, , password] of accounts) {
+      tokens[nombreUsuario] = (await auth.login({ identificador: nombreUsuario, password })).token;
+    }
+
+    const server = createAppServer(auth);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const request = (path, token, method = 'GET', body) => fetch(`${base}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+
+    try {
+      const adminToken = tokens['valeria.admin'];
+      const newPlan = await request('/api/admin/planes', adminToken, 'POST', {
+        nombrePlan: 'Plan Boxeo',
+        tipoPlan: 'MENSUAL',
+        descripcion: 'Plan de prueba para sesiones de boxeo.',
+        duracionDias: 30,
+        precio: 45,
+        incluyeEntrenador: true,
+        maxVisitasDiarias: 2,
+        estadoPlan: 'ACTIVO'
+      });
+      assert.equal(newPlan.status, 201);
+      const plan = await newPlan.json();
+      const updatedPlan = await request(`/api/admin/planes/${plan.idPlan}`, adminToken, 'PUT', {
+        nombrePlan: 'Plan Boxeo Plus',
+        tipoPlan: 'MENSUAL',
+        descripcion: 'Plan actualizado para sesiones de boxeo.',
+        duracionDias: 30,
+        precio: 49,
+        incluyeEntrenador: true,
+        maxVisitasDiarias: 2,
+        estadoPlan: 'ACTIVO'
+      });
+      assert.equal(updatedPlan.status, 200);
+
+      const specialtyResponse = await request('/api/admin/especialidades', adminToken, 'POST', {
+        nombreEspecialidad: 'Boxeo',
+        descripcion: 'Técnica y acondicionamiento de boxeo.'
+      });
+      assert.equal(specialtyResponse.status, 201);
+      let specialty = await specialtyResponse.json();
+
+      const updateSpecialty = await request(
+        `/api/admin/especialidades/${specialty.idEspecialidad}`,
+        adminToken,
+        'PUT',
+        {
+          nombreEspecialidad: 'Boxeo y defensa',
+          descripcion: 'Técnica y acondicionamiento de boxeo y defensa personal.'
+        }
+      );
+      assert.equal(updateSpecialty.status, 200);
+      const specialties = await request('/api/admin/especialidades', adminToken);
+      specialty = (await specialties.json()).find((item) => item.idEspecialidad === specialty.idEspecialidad);
+      assert.equal(specialty.nombreEspecialidad, 'Boxeo y defensa');
+
+      const certification = await request('/api/admin/certificaciones', adminToken, 'POST', {
+        cedulaEntrenador: '18452310',
+        idEspecialidad: specialty.idEspecialidad,
+        nivelCertificacion: 'AVANZADO',
+        fechaCertificacion: '2024-01-15'
+      });
+      assert.equal(certification.status, 201);
+
+      const overlap = await request('/api/admin/horarios', adminToken, 'POST', {
+        cedulaEntrenador: '18452310',
+        idEspecialidad: 1,
+        diaSemana: 'LUNES',
+        horaInicio: '08:00',
+        horaFin: '09:00',
+        zonaGimnasio: 'Área de Pesas',
+        cupoMaximo: 8,
+        estadoHorario: 'DISPONIBLE'
+      });
+      assert.equal(overlap.status, 409);
+
+      const schedule = await request('/api/admin/horarios', adminToken, 'POST', {
+        cedulaEntrenador: '18452310',
+        idEspecialidad: specialty.idEspecialidad,
+        diaSemana: 'LUNES',
+        horaInicio: '09:00',
+        horaFin: '10:00',
+        zonaGimnasio: 'Salón de Boxeo',
+        cupoMaximo: 4,
+        estadoHorario: 'DISPONIBLE'
+      });
+      assert.equal(schedule.status, 201);
+
+      const contract = await request('/api/admin/suscripciones', adminToken, 'POST', {
+        cedulaSocio: '28123456',
+        idPlan: 3,
+        metodoPago: 'EFECTIVO',
+        descuento: 0,
+        impuesto: 0,
+        renovacionAutomatica: false
+      });
+      assert.equal(contract.status, 201);
+
+      const assignment = await request('/api/admin/asignaciones', adminToken, 'POST', {
+        cedulaSocio: '28123456',
+        idHorario: 1,
+        observaciones: 'Enfoque en técnica inicial.'
+      });
+      assert.equal(assignment.status, 201);
+      const { idAsignacion } = await assignment.json();
+
+      const trainerResponse = await request('/api/portal/entrenador', tokens['carlos.trainer']);
+      assert.equal(trainerResponse.status, 200);
+      const trainerPortal = await trainerResponse.json();
+      assert.equal(trainerPortal.sesiones.length, 1);
+      assert.equal(trainerPortal.sesiones[0].cedulaEnmascarada, '***3456');
+      assert.equal(JSON.stringify(trainerPortal).includes('28123456'), false);
+
+      const updateSession = await request(
+        `/api/portal/entrenador/sesiones/${idAsignacion}`,
+        tokens['carlos.trainer'],
+        'PUT',
+        { estadoAsignacion: 'COMPLETADA', observaciones: 'Sesión completada.' }
+      );
+      assert.equal(updateSession.status, 200);
+
+      const memberPortal = await request('/api/portal/socio', tokens['andrea.gomez']);
+      assert.equal(memberPortal.status, 200);
+      const memberData = await memberPortal.json();
+      assert.equal(memberData.perfil.cedula, 28123456);
+      assert.equal(memberData.suscripciones.length, 1);
+      assert.equal(memberData.entrenadores[0].estadoAsignacion, 'COMPLETADA');
+
+      const forbiddenTrainerView = await request('/api/portal/entrenador', tokens['andrea.gomez']);
+      assert.equal(forbiddenTrainerView.status, 403);
+      const forbiddenAdminView = await request('/api/admin/analitica', tokens['andrea.gomez']);
+      assert.equal(forbiddenAdminView.status, 403);
+
+      for (const path of ['/api/admin/analitica', '/api/admin/auditoria', '/api/admin/alertas']) {
+        const response = await request(path, adminToken);
+        assert.equal(response.status, 200);
+      }
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

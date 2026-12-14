@@ -1430,8 +1430,8 @@ SELECT
     p.tipoPlan,
     p.precio AS precioLista,
     COUNT(DISTINCT s.idSuscripcion) AS totalSuscripciones,
-    SUM(CASE WHEN s.estadoSuscripcion = 'ACTIVA' THEN 1 ELSE 0 END) AS suscripcionesActivas,
-    SUM(CASE WHEN s.estadoSuscripcion = 'VENCIDA' THEN 1 ELSE 0 END) AS suscripcionesVencidas,
+    COUNT(DISTINCT CASE WHEN s.estadoSuscripcion = 'ACTIVA' THEN s.idSuscripcion END) AS suscripcionesActivas,
+    COUNT(DISTINCT CASE WHEN s.estadoSuscripcion = 'VENCIDA' THEN s.idSuscripcion END) AS suscripcionesVencidas,
     COALESCE(SUM(CASE WHEN pg.estadoPago = 'COMPLETADO' THEN pg.montoTotal ELSE 0 END), 0.00) AS ingresosTotales
 FROM Planes p
 LEFT JOIN Suscripciones s ON p.idPlan = s.idPlan

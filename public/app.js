@@ -10,8 +10,13 @@ const adminPeopleList = document.getElementById('admin-people-list');
 const adminEmptyList = document.getElementById('admin-empty-list');
 const adminSubscriptionsList = document.getElementById('admin-subscriptions-list');
 const adminEmptySubscriptions = document.getElementById('admin-empty-subscriptions');
+const adminAttendanceList = document.getElementById('admin-attendance-list');
+const adminEmptyAttendance = document.getElementById('admin-empty-attendance');
+const adminPeakHoursList = document.getElementById('admin-peak-hours-list');
+const adminEmptyPeakHours = document.getElementById('admin-empty-peak-hours');
 const adminPersonForm = document.getElementById('admin-person-form');
 const adminSubscriptionForm = document.getElementById('admin-subscription-form');
+const adminAttendanceForm = document.getElementById('admin-attendance-form');
 const adminStateSelect = document.getElementById('admin-estado');
 
 const regCedulaInput = document.getElementById('reg-cedula');
@@ -20,11 +25,23 @@ const cedulaResult = document.getElementById('cedula-result');
 const credentialsFieldset = document.getElementById('credentials-fieldset');
 const regEmailInput = document.getElementById('reg-email');
 
+const EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const PHONE_PATTERN = /^\d{4}-\d{7}$/;
+
 let verifiedCedula = null;
 let sessionToken = null;
 let adminPeople = [];
 let adminPlans = [];
 let adminSubscriptions = [];
+let adminAttendance = [];
+let adminPeakHours = [];
+let adminSpecialties = [];
+let adminCertifications = [];
+let adminSchedules = [];
+let adminAssignments = [];
+let adminAnalytics = {};
+let adminAudit = [];
+let adminAlerts = [];
 let editingCedula = null;
 let adminFormRole = 'SOCIO';
 
@@ -47,6 +64,70 @@ function clearAdminFeedback() {
   adminFeedback.className = 'feedback hidden';
   adminFeedback.textContent = '';
 }
+
+function showFieldValidation(input, feedbackElement, message) {
+  input.setCustomValidity(message);
+  input.setAttribute('aria-invalid', String(Boolean(message)));
+  feedbackElement.textContent = message;
+  feedbackElement.classList.toggle('hidden', !message);
+}
+
+function setupEmailValidation(inputId, feedbackId, { required = false, maxLength = 100 } = {}) {
+  const input = document.getElementById(inputId);
+  const feedbackElement = document.getElementById(feedbackId);
+  const validate = () => {
+    const email = input.value.trim();
+    let message = '';
+    if (!email && required) {
+      message = 'El correo electrónico es obligatorio.';
+    } else if (email && email.length > maxLength) {
+      message = `El correo no puede superar ${maxLength} caracteres.`;
+    } else if (email && !EMAIL_PATTERN.test(email)) {
+      message = 'Ingresa un correo válido, por ejemplo nombre@dominio.com.';
+    }
+    showFieldValidation(input, feedbackElement, message);
+  };
+
+  input.addEventListener('input', validate);
+  input.addEventListener('blur', validate);
+  input.addEventListener('invalid', validate);
+  input.form.addEventListener('reset', () => showFieldValidation(input, feedbackElement, ''));
+}
+
+function setupPhoneValidation(inputId, feedbackId) {
+  const input = document.getElementById(inputId);
+  const feedbackElement = document.getElementById(feedbackId);
+  const validate = () => {
+    const phone = input.value.trim();
+    const message = !phone
+      ? 'El teléfono es obligatorio.'
+      : PHONE_PATTERN.test(phone)
+        ? ''
+        : 'Ingresa 11 dígitos, por ejemplo 0414-1234567.';
+    showFieldValidation(input, feedbackElement, message);
+  };
+
+  input.addEventListener('input', () => {
+    const cursor = input.selectionStart ?? input.value.length;
+    const digitsBeforeCursor = input.value.slice(0, cursor).replace(/\D/g, '').length;
+    const digits = input.value.replace(/\D/g, '').slice(0, 11);
+    input.value = digits.length > 4 ? `${digits.slice(0, 4)}-${digits.slice(4)}` : digits;
+    const formattedCursor = Math.min(
+      digitsBeforeCursor + (digitsBeforeCursor > 4 ? 1 : 0),
+      input.value.length
+    );
+    input.setSelectionRange(formattedCursor, formattedCursor);
+    validate();
+  });
+  input.addEventListener('blur', validate);
+  input.addEventListener('invalid', validate);
+  input.form.addEventListener('reset', () => showFieldValidation(input, feedbackElement, ''));
+}
+
+setupEmailValidation('reg-email', 'reg-email-feedback', { required: true });
+setupEmailValidation('admin-correo', 'admin-correo-feedback', { required: false });
+setupPhoneValidation('admin-telefono', 'admin-telefono-feedback');
+setupPhoneValidation('admin-contacto-telefono', 'admin-contacto-telefono-feedback');
 
 function switchTab(target) {
   clearFeedback();
@@ -160,15 +241,46 @@ function renderSession(sessionData) {
 
   authCard.classList.add('hidden');
   sessionCard.classList.remove('hidden');
+  document.body.classList.add('session-active');
   const isAdministrator = usuario.rol === 'ADMINISTRADOR';
+  const isMember = usuario.rol === 'SOCIO';
+  const isTrainer = usuario.rol === 'ENTRENADOR';
+  sessionCard.classList.toggle('has-admin-sidebar', isAdministrator);
+  document.getElementById('admin-sidebar').classList.toggle('hidden', !isAdministrator);
+  document.getElementById('session-modules-box').classList.add('hidden');
   adminPanel.classList.toggle('hidden', !isAdministrator);
+  document.getElementById('member-portal').classList.toggle('hidden', !isMember);
+  document.getElementById('trainer-portal').classList.toggle('hidden', !isTrainer);
+  for (const id of ['member-feedback', 'trainer-feedback']) {
+    const element = document.getElementById(id);
+    element.className = 'feedback hidden';
+    element.textContent = '';
+  }
   if (isAdministrator) {
     clearAdminFeedback();
-    Promise.all([loadAdminPeople(), loadAdminSubscriptionData()])
+    Promise.all([
+      loadAdminPeople(),
+      loadAdminSubscriptionData(),
+      loadAdminAttendanceData(),
+      loadAdminStaffData(),
+      loadAdminSchedules(),
+      loadAdminAssignments(),
+      loadAdminReports()
+    ])
       .catch((err) => showAdminFeedback(err.message, true));
+  } else if (isMember) {
+    loadMemberPortal().catch((err) => showRoleFeedback('member-feedback', err.message));
+  } else if (isTrainer) {
+    loadTrainerPortal().catch((err) => showRoleFeedback('trainer-feedback', err.message));
   } else {
     adminPersonForm.classList.add('hidden');
   }
+}
+
+function showRoleFeedback(id, message) {
+  const element = document.getElementById(id);
+  element.textContent = message;
+  element.className = 'feedback err';
 }
 
 function updateAdminFormFields() {
@@ -285,13 +397,25 @@ async function loadAdminPeople() {
 
 function renderAdminPlanSelections() {
   const memberSelect = document.getElementById('subscription-member');
+  const attendanceMemberSelect = document.getElementById('attendance-member');
+  const assignmentMemberSelect = document.getElementById('admin-assignment-member');
+  const assignmentScheduleSelect = document.getElementById('admin-assignment-schedule');
   const planSelect = document.getElementById('subscription-plan');
   const activeMembers = adminPeople.filter((person) => person.rol === 'SOCIO' && person.estado === 'ACTIVO');
+  const activeTrainers = adminPeople.filter((person) => person.rol === 'ENTRENADOR' && person.estado === 'ACTIVO');
   const activePlans = adminPlans.filter((plan) => plan.estadoPlan === 'ACTIVO');
+  const availableSchedules = adminSchedules.filter((schedule) =>
+    schedule.estadoHorario === 'DISPONIBLE' && schedule.cuposOcupados < schedule.cupoMaximo
+  );
 
   memberSelect.replaceChildren(new Option('Selecciona un socio', ''));
+  attendanceMemberSelect.replaceChildren(new Option('Selecciona un socio', ''));
+  assignmentMemberSelect.replaceChildren(new Option('Selecciona un socio', ''));
   for (const member of activeMembers) {
-    memberSelect.add(new Option(`${member.nombre} ${member.apellido} — ${member.cedula}`, member.cedula));
+    const label = `${member.nombre} ${member.apellido} — ${member.cedula}`;
+    memberSelect.add(new Option(label, member.cedula));
+    attendanceMemberSelect.add(new Option(label, member.cedula));
+    assignmentMemberSelect.add(new Option(label, member.cedula));
   }
   planSelect.replaceChildren(new Option('Selecciona un plan', ''));
   for (const plan of activePlans) {
@@ -301,10 +425,395 @@ function renderAdminPlanSelections() {
       plan.idPlan
     ));
   }
+  assignmentScheduleSelect.replaceChildren(new Option('Selecciona un horario con cupo', ''));
+  for (const schedule of availableSchedules) {
+    assignmentScheduleSelect.add(new Option(
+      `${schedule.entrenador} · ${schedule.nombreEspecialidad} · ${schedule.diaSemana} ${schedule.horaInicio}-${schedule.horaFin} · ${schedule.cuposOcupados}/${schedule.cupoMaximo}`,
+      schedule.idHorario
+    ));
+  }
+  for (const selectId of ['admin-cert-trainer', 'admin-schedule-trainer']) {
+    const select = document.getElementById(selectId);
+    select.replaceChildren(new Option('Selecciona un entrenador', ''));
+    for (const trainer of activeTrainers) {
+      select.add(new Option(`${trainer.nombre} ${trainer.apellido}`, trainer.cedula));
+    }
+    select.disabled = activeTrainers.length === 0;
+  }
+  for (const selectId of ['admin-cert-specialty', 'admin-schedule-specialty']) {
+    const select = document.getElementById(selectId);
+    select.replaceChildren(new Option('Selecciona una especialidad', ''));
+    for (const specialty of adminSpecialties) {
+      select.add(new Option(specialty.nombreEspecialidad, specialty.idEspecialidad));
+    }
+    select.disabled = adminSpecialties.length === 0;
+  }
   memberSelect.disabled = activeMembers.length === 0;
+  attendanceMemberSelect.disabled = activeMembers.length === 0;
+  assignmentMemberSelect.disabled = activeMembers.length === 0;
+  assignmentScheduleSelect.disabled = availableSchedules.length === 0;
+  document.getElementById('admin-create-assignment').disabled =
+    activeMembers.length === 0 || availableSchedules.length === 0;
+  document.getElementById('admin-certification-form').querySelector('button[type="submit"]').disabled =
+    activeTrainers.length === 0 || adminSpecialties.length === 0;
+  document.getElementById('admin-save-schedule').disabled =
+    activeTrainers.length === 0 || adminSpecialties.length === 0;
   planSelect.disabled = activePlans.length === 0;
   document.getElementById('admin-create-subscription').disabled =
     activeMembers.length === 0 || activePlans.length === 0;
+}
+
+function createAttendanceDateTime(value) {
+  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
+  const timeElement = document.createElement('time');
+  timeElement.dateTime = value.includes('T') ? value : value.replace(' ', 'T');
+
+  if (Number.isNaN(date.getTime())) {
+    timeElement.textContent = value;
+    return timeElement;
+  }
+
+  const dateElement = document.createElement('span');
+  dateElement.className = 'attendance-date';
+  dateElement.textContent = new Intl.DateTimeFormat('es-VE', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  }).format(date);
+
+  const clockElement = document.createElement('span');
+  clockElement.className = 'attendance-time';
+  clockElement.textContent = new Intl.DateTimeFormat('es-VE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).format(date);
+
+  timeElement.className = 'attendance-datetime';
+  timeElement.append(dateElement, clockElement);
+  return timeElement;
+}
+
+function renderAdminAttendance() {
+  adminAttendanceList.replaceChildren(...adminAttendance.map((attendance) => {
+    const row = document.createElement('tr');
+    const cells = [
+      `${attendance.nombreSocio} · ${attendance.cedulaSocio}`,
+      attendance.fechaHoraEntrada,
+      attendance.fechaHoraSalida || 'En curso',
+      attendance.metodoAcceso
+    ];
+    for (const [index, value] of cells.entries()) {
+      const cell = document.createElement('td');
+      if ((index === 1 || index === 2) && value !== 'En curso') {
+        cell.append(createAttendanceDateTime(value));
+      } else {
+        cell.textContent = value;
+      }
+      if (index === 2 && !attendance.fechaHoraSalida) {
+        const status = document.createElement('span');
+        status.className = 'status-pill OPEN';
+        status.textContent = 'En curso';
+        cell.replaceChildren(status);
+      }
+      row.append(cell);
+    }
+
+    const statusCell = document.createElement('td');
+    const status = document.createElement('span');
+    status.className = `status-pill ${attendance.abierta ? 'OPEN' : 'CLOSED'}`;
+    status.textContent = attendance.abierta ? 'Abierta' : 'Cerrada';
+    statusCell.append(status);
+
+    const actionCell = document.createElement('td');
+    if (attendance.abierta) {
+      const exitButton = document.createElement('button');
+      exitButton.type = 'button';
+      exitButton.className = 'btn secondary admin-register-exit';
+      exitButton.dataset.cedula = attendance.cedulaSocio;
+      exitButton.textContent = 'Registrar salida';
+      actionCell.append(exitButton);
+    } else {
+      actionCell.textContent = '—';
+    }
+    row.append(statusCell, actionCell);
+    return row;
+  }));
+  adminEmptyAttendance.classList.toggle('hidden', adminAttendance.length > 0);
+}
+
+function renderAdminPeakHours() {
+  const dayNames = {
+    sunday: 'Domingo',
+    monday: 'Lunes',
+    tuesday: 'Martes',
+    wednesday: 'Miércoles',
+    thursday: 'Jueves',
+    friday: 'Viernes',
+    saturday: 'Sábado'
+  };
+  adminPeakHoursList.replaceChildren(...adminPeakHours.map((peak) => {
+    const row = document.createElement('tr');
+    const rawDay = String(peak.diaSemana);
+    const day = dayNames[rawDay.toLowerCase()] || rawDay;
+    const hour = Number(peak.horaDelDia);
+    const values = [
+      day,
+      `${String(hour).padStart(2, '0')}:00–${String(hour).padStart(2, '0')}:59`,
+      peak.totalEntradas,
+      peak.promedioMinutosEstancia === null || peak.promedioMinutosEstancia === undefined
+        ? 'Sin visitas cerradas'
+        : `${Number(peak.promedioMinutosEstancia).toFixed(1)} min`
+    ];
+    for (const value of values) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    return row;
+  }));
+  adminEmptyPeakHours.classList.toggle('hidden', adminPeakHours.length > 0);
+}
+
+function formatDisplayDate(value) {
+  if (!value) return '—';
+  const dateOnly = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) return `${dateOnly[3]}/${dateOnly[2]}/${dateOnly[1]}`;
+  const parsed = new Date(String(value).includes('T') ? value : String(value).replace(' ', 'T'));
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  return new Intl.DateTimeFormat('es-VE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(parsed);
+}
+
+function appendTableCells(row, values) {
+  for (const value of values) {
+    const cell = document.createElement('td');
+    cell.textContent = value === null || value === undefined || value === '' ? '—' : String(value);
+    row.append(cell);
+  }
+}
+
+function renderAdminCatalogPlans() {
+  const tbody = document.getElementById('admin-catalog-plans-list');
+  tbody.replaceChildren(...adminPlans.map((plan) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      plan.nombrePlan,
+      plan.tipoPlan,
+      `${plan.duracionDias} días`,
+      Number(plan.precio).toFixed(2),
+      plan.incluyeEntrenador ? 'Sí' : 'No',
+      plan.maxVisitasDiarias,
+      plan.estadoPlan
+    ]);
+    const actions = document.createElement('td');
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'btn secondary admin-edit-plan';
+    edit.dataset.id = plan.idPlan;
+    edit.textContent = 'Editar';
+    actions.append(edit);
+    row.append(actions);
+    return row;
+  }));
+}
+
+function renderAdminSpecialties() {
+  const tbody = document.getElementById('admin-specialties-list');
+  tbody.replaceChildren(...adminSpecialties.map((specialty) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [specialty.nombreEspecialidad, specialty.descripcion]);
+    const actions = document.createElement('td');
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'btn secondary admin-edit-specialty';
+    edit.dataset.id = specialty.idEspecialidad;
+    edit.textContent = 'Editar';
+    actions.append(edit);
+    row.append(actions);
+    return row;
+  }));
+  renderAdminPlanSelections();
+}
+
+function renderAdminCertifications() {
+  const tbody = document.getElementById('admin-certifications-list');
+  tbody.replaceChildren(...adminCertifications.map((certification) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      `${certification.entrenador} · ${certification.cedulaEntrenador}`,
+      certification.nombreEspecialidad,
+      certification.nivelCertificacion,
+      formatDisplayDate(certification.fechaCertificacion)
+    ]);
+    return row;
+  }));
+}
+
+function renderAdminSchedules() {
+  const tbody = document.getElementById('admin-schedules-list');
+  tbody.replaceChildren(...adminSchedules.map((schedule) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      `${schedule.entrenador} · ${schedule.cedulaEntrenador}`,
+      schedule.nombreEspecialidad,
+      schedule.diaSemana,
+      `${schedule.horaInicio}–${schedule.horaFin}`,
+      schedule.zonaGimnasio,
+      `${schedule.cuposOcupados}/${schedule.cupoMaximo}`,
+      schedule.estadoHorario
+    ]);
+    const actions = document.createElement('td');
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'btn secondary admin-edit-schedule';
+    edit.dataset.id = schedule.idHorario;
+    edit.textContent = 'Editar';
+    actions.append(edit);
+    row.append(actions);
+    return row;
+  }));
+  renderAdminPlanSelections();
+}
+
+function renderAdminAssignments() {
+  const tbody = document.getElementById('admin-assignments-list');
+  tbody.replaceChildren(...adminAssignments.map((assignment) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      `${assignment.socio} · ${assignment.cedulaSocio}`,
+      assignment.entrenador,
+      assignment.nombreEspecialidad,
+      `${assignment.diaSemana} ${assignment.horaInicio}–${assignment.horaFin}`,
+      formatDisplayDate(assignment.fechaAsignacion),
+      assignment.estadoAsignacion,
+      assignment.observaciones
+    ]);
+    const actions = document.createElement('td');
+    if (assignment.estadoAsignacion === 'ACTIVA') {
+      for (const [status, label] of [['COMPLETADA', 'Completar'], ['CANCELADA', 'Cancelar']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn secondary admin-update-assignment';
+        button.dataset.id = assignment.idAsignacion;
+        button.dataset.status = status;
+        button.textContent = label;
+        actions.append(button);
+      }
+    } else {
+      actions.textContent = '—';
+    }
+    row.append(actions);
+    return row;
+  }));
+}
+
+function renderAdminAnalytics() {
+  const plans = adminAnalytics.planes || [];
+  document.getElementById('admin-report-plans').replaceChildren(...plans.map((plan) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      plan.nombrePlan,
+      plan.totalSuscripciones,
+      plan.suscripcionesActivas,
+      plan.suscripcionesVencidas,
+      Number(plan.ingresosTotales).toFixed(2)
+    ]);
+    return row;
+  }));
+
+  const revenues = adminAnalytics.ingresosMensuales || [];
+  document.getElementById('admin-report-revenue').replaceChildren(...revenues.map((revenue) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      revenue.periodo,
+      revenue.tipoPago,
+      revenue.metodoPago,
+      revenue.cantidadPagos,
+      Number(revenue.totalRecaudado).toFixed(2)
+    ]);
+    return row;
+  }));
+
+  const subscriptions = adminAnalytics.estadosSuscripcion || [];
+  document.getElementById('admin-report-subscriptions').replaceChildren(...subscriptions.map((subscription) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      `${subscription.nombreCompleto} · ${subscription.cedulaSocio}`,
+      subscription.nombrePlan,
+      formatDisplayDate(subscription.fechaFin),
+      subscription.diasRestantes,
+      subscription.estadoOperativo
+    ]);
+    return row;
+  }));
+
+  const members = adminAnalytics.sociosActivos || [];
+  document.getElementById('admin-report-members').replaceChildren(...members.map((member) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      `${member.nombreCompleto} · ${member.cedulaSocio}`,
+      member.nombrePlan,
+      `${formatDisplayDate(member.fechaInicio)}–${formatDisplayDate(member.fechaFin)}`,
+      member.visitasMesActual
+    ]);
+    return row;
+  }));
+}
+
+function renderAdminAlerts() {
+  const tbody = document.getElementById('admin-alerts-list');
+  tbody.replaceChildren(...adminAlerts.map((alert) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      alert.prioridad,
+      alert.tipoAlerta,
+      formatDisplayDate(alert.fechaAlerta),
+      alert.mensaje,
+      alert.estadoAlerta
+    ]);
+    const actions = document.createElement('td');
+    if (alert.estadoAlerta !== 'RESUELTA') {
+      const nextState = alert.estadoAlerta === 'PENDIENTE' ? 'REVISADA' : 'RESUELTA';
+      const update = document.createElement('button');
+      update.type = 'button';
+      update.className = 'btn secondary admin-update-alert';
+      update.dataset.id = alert.idAlerta;
+      update.dataset.status = nextState;
+      update.textContent = nextState === 'REVISADA' ? 'Marcar revisada' : 'Resolver';
+      actions.append(update);
+    } else {
+      actions.textContent = '—';
+    }
+    row.append(actions);
+    return row;
+  }));
+  document.getElementById('admin-empty-alerts').classList.toggle('hidden', adminAlerts.length > 0);
+}
+
+function renderAdminAudit() {
+  const tbody = document.getElementById('admin-audit-list');
+  tbody.replaceChildren(...adminAudit.map((entry) => {
+    const row = document.createElement('tr');
+    const details = entry.datosNuevos === null || entry.datosNuevos === undefined
+      ? '—'
+      : JSON.stringify(entry.datosNuevos);
+    appendTableCells(row, [
+      formatDisplayDate(entry.fechaEvento),
+      entry.tablaAfectada,
+      entry.operacion,
+      entry.idRegistro,
+      entry.usuarioDB,
+      details.length > 180 ? `${details.slice(0, 177)}...` : details
+    ]);
+    return row;
+  }));
+  document.getElementById('admin-empty-audit').classList.toggle('hidden', adminAudit.length > 0);
 }
 
 function renderAdminSubscriptions() {
@@ -346,8 +855,220 @@ async function loadAdminSubscriptionData() {
   ]);
   adminPlans = plans;
   adminSubscriptions = subscriptions;
+  renderAdminCatalogPlans();
   renderAdminPlanSelections();
   renderAdminSubscriptions();
+}
+
+async function loadAdminAttendanceData() {
+  const [attendance, peakHours] = await Promise.all([
+    adminRequest('/api/admin/asistencias'),
+    adminRequest('/api/admin/horas-pico')
+  ]);
+  adminAttendance = attendance;
+  adminPeakHours = peakHours;
+  renderAdminAttendance();
+  renderAdminPeakHours();
+}
+
+async function loadAdminStaffData() {
+  const [specialties, certifications] = await Promise.all([
+    adminRequest('/api/admin/especialidades'),
+    adminRequest('/api/admin/certificaciones')
+  ]);
+  adminSpecialties = specialties;
+  adminCertifications = certifications;
+  renderAdminSpecialties();
+  renderAdminCertifications();
+  renderAdminPlanSelections();
+}
+
+async function loadAdminSchedules() {
+  adminSchedules = await adminRequest('/api/admin/horarios');
+  renderAdminSchedules();
+}
+
+async function loadAdminAssignments() {
+  adminAssignments = await adminRequest('/api/admin/asignaciones');
+  renderAdminAssignments();
+}
+
+async function loadAdminReports() {
+  const [analytics, audit, alerts] = await Promise.all([
+    adminRequest('/api/admin/analitica'),
+    adminRequest('/api/admin/auditoria'),
+    adminRequest('/api/admin/alertas')
+  ]);
+  adminAnalytics = analytics;
+  adminAudit = audit;
+  adminAlerts = alerts;
+  renderAdminAnalytics();
+  renderAdminAudit();
+  renderAdminAlerts();
+}
+
+function renderPortalProfile(containerId, profile, fields) {
+  const container = document.getElementById(containerId);
+  if (!profile) {
+    container.textContent = 'No se encontró el perfil asociado a esta cuenta.';
+    return;
+  }
+  const list = document.createElement('dl');
+  list.className = 'portal-profile';
+  for (const [label, value] of fields) {
+    const item = document.createElement('div');
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const description = document.createElement('dd');
+    description.textContent = value === null || value === undefined || value === '' ? '—' : String(value);
+    item.append(term, description);
+    list.append(item);
+  }
+  container.replaceChildren(list);
+}
+
+async function loadMemberPortal() {
+  const data = await adminRequest('/api/portal/socio');
+  renderPortalProfile('member-profile', data.perfil, [
+    ['Nombre', `${data.perfil?.nombre || ''} ${data.perfil?.apellido || ''}`.trim()],
+    ['Cédula', data.perfil?.cedula],
+    ['Teléfono', data.perfil?.telefono],
+    ['Correo', data.perfil?.correo],
+    ['Estado', data.perfil?.estado]
+  ]);
+
+  const subscriptions = data.suscripciones || [];
+  document.getElementById('member-subscriptions').replaceChildren(...subscriptions.map((subscription) => {
+    const remaining = subscription.diasRestantes ?? Math.floor(
+      (Date.parse(`${subscription.fechaFin}T00:00:00Z`)
+        - Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`))
+      / 86400000
+    );
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      subscription.nombrePlan,
+      `${formatDisplayDate(subscription.fechaInicio)}–${formatDisplayDate(subscription.fechaFin)}`,
+      subscription.estadoSuscripcion,
+      remaining
+    ]);
+    return row;
+  }));
+  document.getElementById('member-empty-subscriptions').classList.toggle('hidden', subscriptions.length > 0);
+
+  const trainers = data.entrenadores || [];
+  document.getElementById('member-trainers').replaceChildren(...trainers.map((trainer) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      trainer.nombreEntrenador,
+      trainer.nombreEspecialidad,
+      `${trainer.diaSemana} ${trainer.horaInicio}–${trainer.horaFin}`,
+      trainer.estadoAsignacion
+    ]);
+    return row;
+  }));
+  document.getElementById('member-empty-trainers').classList.toggle('hidden', trainers.length > 0);
+
+  const payments = data.pagos || [];
+  document.getElementById('member-payments').replaceChildren(...payments.map((payment) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      payment.numeroFactura,
+      payment.nombrePlan,
+      formatDisplayDate(payment.fechaPago),
+      Number(payment.montoTotal).toFixed(2),
+      payment.estadoPago
+    ]);
+    return row;
+  }));
+  document.getElementById('member-empty-payments').classList.toggle('hidden', payments.length > 0);
+
+  const attendance = data.asistencias || [];
+  document.getElementById('member-attendance').replaceChildren(...attendance.map((visit) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      formatDisplayDate(visit.fechaHoraEntrada),
+      visit.fechaHoraSalida ? formatDisplayDate(visit.fechaHoraSalida) : 'En curso',
+      visit.minutosEstancia === null || visit.minutosEstancia === undefined ? '—' : `${visit.minutosEstancia} min`,
+      visit.metodoAcceso
+    ]);
+    return row;
+  }));
+  document.getElementById('member-empty-attendance').classList.toggle('hidden', attendance.length > 0);
+  document.getElementById('member-feedback').className = 'feedback hidden';
+  document.getElementById('member-feedback').textContent = '';
+}
+
+async function loadTrainerPortal() {
+  const data = await adminRequest('/api/portal/entrenador');
+  renderPortalProfile('trainer-profile', data.perfil, [
+    ['Nombre', `${data.perfil?.nombre || ''} ${data.perfil?.apellido || ''}`.trim()],
+    ['Cédula', data.perfil?.cedula],
+    ['Estado', data.perfil?.estado]
+  ]);
+
+  const specialties = data.especialidades || [];
+  document.getElementById('trainer-specialties').replaceChildren(...specialties.map((specialty) => {
+    const item = document.createElement('div');
+    item.className = 'portal-list-item';
+    item.textContent = `${specialty.nombreEspecialidad} · ${specialty.nivelCertificacion} · ${formatDisplayDate(specialty.fechaCertificacion)}`;
+    return item;
+  }));
+  document.getElementById('trainer-empty-specialties').classList.toggle('hidden', specialties.length > 0);
+
+  const schedules = data.horarios || [];
+  document.getElementById('trainer-schedules').replaceChildren(...schedules.map((schedule) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      schedule.nombreEspecialidad,
+      schedule.diaSemana,
+      `${schedule.horaInicio}–${schedule.horaFin}`,
+      schedule.zonaGimnasio,
+      `${schedule.cuposOcupados}/${schedule.cupoMaximo} (${schedule.cuposDisponibles} disponibles)`,
+      schedule.estadoHorario
+    ]);
+    return row;
+  }));
+  document.getElementById('trainer-empty-schedules').classList.toggle('hidden', schedules.length > 0);
+
+  const sessions = data.sesiones || [];
+  document.getElementById('trainer-sessions').replaceChildren(...sessions.map((session) => {
+    const row = document.createElement('tr');
+    appendTableCells(row, [
+      `${session.nombreSocio} · ${session.cedulaEnmascarada}`,
+      session.nombreEspecialidad,
+      `${session.diaSemana} ${session.horaInicio}–${session.horaFin}`,
+      session.estadoAsignacion,
+      session.observaciones
+    ]);
+    const actions = document.createElement('td');
+    const editor = document.createElement('div');
+    editor.className = 'portal-session-edit';
+    const state = document.createElement('select');
+    state.className = 'trainer-session-state';
+    for (const [value, label] of [['ACTIVA', 'Activa'], ['COMPLETADA', 'Completada'], ['CANCELADA', 'Cancelada']]) {
+      state.add(new Option(label, value));
+    }
+    state.value = session.estadoAsignacion;
+    state.disabled = session.estadoAsignacion !== 'ACTIVA';
+    const notes = document.createElement('textarea');
+    notes.className = 'trainer-session-notes';
+    notes.maxLength = 200;
+    notes.rows = 2;
+    notes.value = session.observaciones || '';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn secondary trainer-save-session';
+    save.dataset.id = session.idAsignacion;
+    save.textContent = 'Guardar';
+    save.disabled = session.estadoAsignacion !== 'ACTIVA';
+    editor.append(state, notes, save);
+    actions.append(editor);
+    row.append(actions);
+    return row;
+  }));
+  document.getElementById('trainer-empty-sessions').classList.toggle('hidden', sessions.length > 0);
+  document.getElementById('trainer-feedback').className = 'feedback hidden';
+  document.getElementById('trainer-feedback').textContent = '';
 }
 
 document.getElementById('admin-add-member').addEventListener('click', () => {
@@ -362,7 +1083,16 @@ document.getElementById('admin-add-trainer').addEventListener('click', () => {
 
 document.getElementById('admin-refresh').addEventListener('click', () => {
   clearAdminFeedback();
-  loadAdminPeople().catch((err) => showAdminFeedback(err.message, true));
+  Promise.all([
+    loadAdminPeople(),
+    loadAdminSubscriptionData(),
+    loadAdminAttendanceData(),
+    loadAdminStaffData(),
+    loadAdminSchedules(),
+    loadAdminAssignments(),
+    loadAdminReports()
+  ])
+    .catch((err) => showAdminFeedback(err.message, true));
 });
 
 document.getElementById('admin-cancel-form').addEventListener('click', () => {
@@ -433,6 +1163,294 @@ adminPersonForm.addEventListener('submit', async (event) => {
   }
 });
 
+const adminPlanForm = document.getElementById('admin-plan-form');
+adminPlanForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAdminFeedback();
+  const id = document.getElementById('admin-plan-id').value;
+  const button = document.getElementById('admin-save-plan');
+  button.disabled = true;
+  const plan = {
+    nombrePlan: document.getElementById('admin-plan-name').value,
+    tipoPlan: document.getElementById('admin-plan-type').value,
+    duracionDias: Number(document.getElementById('admin-plan-days').value),
+    precio: Number(document.getElementById('admin-plan-price').value),
+    maxVisitasDiarias: Number(document.getElementById('admin-plan-visits').value),
+    estadoPlan: document.getElementById('admin-plan-status').value,
+    incluyeEntrenador: document.getElementById('admin-plan-trainer').checked,
+    descripcion: document.getElementById('admin-plan-description').value
+  };
+  try {
+    const result = await adminRequest(id ? `/api/admin/planes/${id}` : '/api/admin/planes', {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(plan)
+    });
+    adminPlanForm.reset();
+    document.getElementById('admin-plan-id').value = '';
+    document.getElementById('admin-save-plan').textContent = 'Guardar plan';
+    document.getElementById('admin-cancel-plan').classList.add('hidden');
+    await Promise.all([loadAdminSubscriptionData(), loadAdminReports()]);
+    showAdminFeedback(result.mensaje);
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById('admin-catalog-plans-list').addEventListener('click', (event) => {
+  const button = event.target.closest('.admin-edit-plan');
+  if (!button) return;
+  const plan = adminPlans.find((item) => String(item.idPlan) === button.dataset.id);
+  if (!plan) return;
+  document.getElementById('admin-plan-id').value = plan.idPlan;
+  document.getElementById('admin-plan-name').value = plan.nombrePlan;
+  document.getElementById('admin-plan-type').value = plan.tipoPlan;
+  document.getElementById('admin-plan-days').value = plan.duracionDias;
+  document.getElementById('admin-plan-price').value = plan.precio;
+  document.getElementById('admin-plan-visits').value = plan.maxVisitasDiarias;
+  document.getElementById('admin-plan-status').value = plan.estadoPlan;
+  document.getElementById('admin-plan-trainer').checked = Boolean(plan.incluyeEntrenador);
+  document.getElementById('admin-plan-description').value = plan.descripcion;
+  document.getElementById('admin-save-plan').textContent = 'Guardar cambios';
+  document.getElementById('admin-cancel-plan').classList.remove('hidden');
+  document.getElementById('admin-plan-name').focus();
+});
+
+document.getElementById('admin-cancel-plan').addEventListener('click', () => {
+  adminPlanForm.reset();
+  document.getElementById('admin-plan-id').value = '';
+  document.getElementById('admin-save-plan').textContent = 'Guardar plan';
+  document.getElementById('admin-cancel-plan').classList.add('hidden');
+});
+
+const adminSpecialtyForm = document.getElementById('admin-specialty-form');
+adminSpecialtyForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAdminFeedback();
+  const id = document.getElementById('admin-specialty-id').value;
+  const button = document.getElementById('admin-save-specialty');
+  button.disabled = true;
+  try {
+    const result = await adminRequest(
+      id ? `/api/admin/especialidades/${id}` : '/api/admin/especialidades',
+      {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          nombreEspecialidad: document.getElementById('admin-specialty-name').value,
+          descripcion: document.getElementById('admin-specialty-description').value
+        })
+      }
+    );
+    adminSpecialtyForm.reset();
+    document.getElementById('admin-specialty-id').value = '';
+    document.getElementById('admin-save-specialty').textContent = 'Guardar especialidad';
+    document.getElementById('admin-cancel-specialty').classList.add('hidden');
+    await Promise.all([loadAdminStaffData(), loadAdminSchedules(), loadAdminReports()]);
+    showAdminFeedback(result.mensaje);
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById('admin-specialties-list').addEventListener('click', (event) => {
+  const button = event.target.closest('.admin-edit-specialty');
+  if (!button) return;
+  const specialty = adminSpecialties.find((item) => String(item.idEspecialidad) === button.dataset.id);
+  if (!specialty) return;
+  document.getElementById('admin-specialty-id').value = specialty.idEspecialidad;
+  document.getElementById('admin-specialty-name').value = specialty.nombreEspecialidad;
+  document.getElementById('admin-specialty-description').value = specialty.descripcion;
+  document.getElementById('admin-save-specialty').textContent = 'Guardar cambios';
+  document.getElementById('admin-cancel-specialty').classList.remove('hidden');
+  document.getElementById('admin-specialty-name').focus();
+});
+
+document.getElementById('admin-cancel-specialty').addEventListener('click', () => {
+  adminSpecialtyForm.reset();
+  document.getElementById('admin-specialty-id').value = '';
+  document.getElementById('admin-save-specialty').textContent = 'Guardar especialidad';
+  document.getElementById('admin-cancel-specialty').classList.add('hidden');
+});
+
+document.getElementById('admin-certification-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAdminFeedback();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  const fechaCertificacion = document.getElementById('admin-cert-date').value;
+  try {
+    const result = await adminRequest('/api/admin/certificaciones', {
+      method: 'POST',
+      body: JSON.stringify({
+        cedulaEntrenador: document.getElementById('admin-cert-trainer').value,
+        idEspecialidad: document.getElementById('admin-cert-specialty').value,
+        nivelCertificacion: document.getElementById('admin-cert-level').value,
+        ...(fechaCertificacion ? { fechaCertificacion } : {})
+      })
+    });
+    form.reset();
+    await Promise.all([loadAdminStaffData(), loadAdminReports()]);
+    showAdminFeedback(result.mensaje);
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+const adminScheduleForm = document.getElementById('admin-schedule-form');
+adminScheduleForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAdminFeedback();
+  const id = document.getElementById('admin-schedule-id').value;
+  const button = document.getElementById('admin-save-schedule');
+  button.disabled = true;
+  const schedule = {
+    cedulaEntrenador: document.getElementById('admin-schedule-trainer').value,
+    idEspecialidad: document.getElementById('admin-schedule-specialty').value,
+    diaSemana: document.getElementById('admin-schedule-day').value,
+    horaInicio: document.getElementById('admin-schedule-start').value,
+    horaFin: document.getElementById('admin-schedule-end').value,
+    zonaGimnasio: document.getElementById('admin-schedule-zone').value,
+    cupoMaximo: Number(document.getElementById('admin-schedule-capacity').value),
+    estadoHorario: document.getElementById('admin-schedule-status').value
+  };
+  try {
+    const result = await adminRequest(id ? `/api/admin/horarios/${id}` : '/api/admin/horarios', {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(schedule)
+    });
+    adminScheduleForm.reset();
+    document.getElementById('admin-schedule-id').value = '';
+    document.getElementById('admin-save-schedule').textContent = 'Guardar horario';
+    document.getElementById('admin-cancel-schedule').classList.add('hidden');
+    await Promise.all([loadAdminSchedules(), loadAdminReports()]);
+    showAdminFeedback(result.mensaje);
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById('admin-schedules-list').addEventListener('click', (event) => {
+  const button = event.target.closest('.admin-edit-schedule');
+  if (!button) return;
+  const schedule = adminSchedules.find((item) => String(item.idHorario) === button.dataset.id);
+  if (!schedule) return;
+  document.getElementById('admin-schedule-id').value = schedule.idHorario;
+  document.getElementById('admin-schedule-trainer').value = schedule.cedulaEntrenador;
+  document.getElementById('admin-schedule-specialty').value = schedule.idEspecialidad;
+  document.getElementById('admin-schedule-day').value = schedule.diaSemana;
+  document.getElementById('admin-schedule-start').value = schedule.horaInicio;
+  document.getElementById('admin-schedule-end').value = schedule.horaFin;
+  document.getElementById('admin-schedule-zone').value = schedule.zonaGimnasio;
+  document.getElementById('admin-schedule-capacity').value = schedule.cupoMaximo;
+  document.getElementById('admin-schedule-status').value =
+    schedule.estadoHorario === 'INACTIVO' ? 'INACTIVO' : 'DISPONIBLE';
+  document.getElementById('admin-save-schedule').textContent = 'Guardar cambios';
+  document.getElementById('admin-cancel-schedule').classList.remove('hidden');
+  document.getElementById('admin-schedule-trainer').focus();
+});
+
+document.getElementById('admin-cancel-schedule').addEventListener('click', () => {
+  adminScheduleForm.reset();
+  document.getElementById('admin-schedule-id').value = '';
+  document.getElementById('admin-save-schedule').textContent = 'Guardar horario';
+  document.getElementById('admin-cancel-schedule').classList.add('hidden');
+});
+
+document.getElementById('admin-assignment-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAdminFeedback();
+  const form = event.currentTarget;
+  const button = document.getElementById('admin-create-assignment');
+  button.disabled = true;
+  try {
+    const result = await adminRequest('/api/admin/asignaciones', {
+      method: 'POST',
+      body: JSON.stringify({
+        cedulaSocio: document.getElementById('admin-assignment-member').value,
+        idHorario: document.getElementById('admin-assignment-schedule').value,
+        observaciones: document.getElementById('admin-assignment-notes').value
+      })
+    });
+    form.reset();
+    await Promise.all([loadAdminAssignments(), loadAdminSchedules(), loadAdminReports()]);
+    showAdminFeedback(result.mensaje);
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+  } finally {
+    button.disabled = document.getElementById('admin-assignment-member').disabled
+      || document.getElementById('admin-assignment-schedule').disabled;
+  }
+});
+
+document.getElementById('admin-assignments-list').addEventListener('click', async (event) => {
+  const button = event.target.closest('.admin-update-assignment');
+  if (!button) return;
+  button.disabled = true;
+  clearAdminFeedback();
+  const assignment = adminAssignments.find((item) => String(item.idAsignacion) === button.dataset.id);
+  if (!assignment) return;
+  try {
+    const result = await adminRequest(`/api/admin/asignaciones/${button.dataset.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        estadoAsignacion: button.dataset.status,
+        observaciones: assignment.observaciones || ''
+      })
+    });
+    await Promise.all([loadAdminAssignments(), loadAdminSchedules(), loadAdminReports()]);
+    showAdminFeedback(result.mensaje);
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+    button.disabled = false;
+  }
+});
+
+document.getElementById('admin-alerts-list').addEventListener('click', async (event) => {
+  const button = event.target.closest('.admin-update-alert');
+  if (!button) return;
+  button.disabled = true;
+  clearAdminFeedback();
+  try {
+    const result = await adminRequest(`/api/admin/alertas/${button.dataset.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ estadoAlerta: button.dataset.status })
+    });
+    await loadAdminReports();
+    showAdminFeedback(result.mensaje);
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+    button.disabled = false;
+  }
+});
+
+document.getElementById('trainer-sessions').addEventListener('click', async (event) => {
+  const button = event.target.closest('.trainer-save-session');
+  if (!button) return;
+  button.disabled = true;
+  const row = button.closest('tr');
+  try {
+    await adminRequest(`/api/portal/entrenador/sesiones/${button.dataset.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        estadoAsignacion: row.querySelector('.trainer-session-state').value,
+        observaciones: row.querySelector('.trainer-session-notes').value
+      })
+    });
+    await loadTrainerPortal();
+  } catch (err) {
+    showRoleFeedback('trainer-feedback', err.message);
+    button.disabled = false;
+  }
+});
+
 document.querySelectorAll('.admin-tab').forEach((button) => {
   button.addEventListener('click', () => {
     const selectedModule = button.dataset.adminModule;
@@ -441,8 +1459,18 @@ document.querySelectorAll('.admin-tab').forEach((button) => {
       tab.classList.toggle('active', isActive);
       tab.setAttribute('aria-pressed', String(isActive));
     });
-    document.getElementById('admin-people-module').classList.toggle('hidden', selectedModule !== 'personas');
-    document.getElementById('admin-plans-module').classList.toggle('hidden', selectedModule !== 'planes');
+    const modules = {
+      personas: 'admin-people-module',
+      planes: 'admin-plans-module',
+      equipo: 'admin-staff-module',
+      horarios: 'admin-schedule-module',
+      asignaciones: 'admin-assignment-module',
+      asistencia: 'admin-attendance-module',
+      reportes: 'admin-reports-module'
+    };
+    for (const [key, id] of Object.entries(modules)) {
+      document.getElementById(id).classList.toggle('hidden', selectedModule !== key);
+    }
     clearAdminFeedback();
   });
 });
@@ -479,6 +1507,48 @@ adminSubscriptionForm.addEventListener('submit', async (event) => {
   }
 });
 
+adminAttendanceForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAdminFeedback();
+  const saveButton = document.getElementById('admin-register-entry');
+  saveButton.disabled = true;
+  try {
+    const result = await adminRequest('/api/admin/asistencias/entrada', {
+      method: 'POST',
+      body: JSON.stringify({
+        cedulaSocio: document.getElementById('attendance-member').value,
+        metodoAcceso: document.getElementById('attendance-method').value
+      })
+    });
+    showAdminFeedback(result.mensaje, !result.permitido);
+    if (result.permitido) {
+      await loadAdminAttendanceData();
+    }
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+  } finally {
+    saveButton.disabled = document.getElementById('attendance-member').disabled;
+  }
+});
+
+adminAttendanceList.addEventListener('click', async (event) => {
+  const button = event.target.closest('.admin-register-exit');
+  if (!button) return;
+  button.disabled = true;
+  clearAdminFeedback();
+  try {
+    const result = await adminRequest('/api/admin/asistencias/salida', {
+      method: 'POST',
+      body: JSON.stringify({ cedulaSocio: button.dataset.cedula })
+    });
+    showAdminFeedback(result.mensaje, !result.registrada);
+    if (result.registrada) await loadAdminAttendanceData();
+  } catch (err) {
+    showAdminFeedback(err.message, true);
+    button.disabled = false;
+  }
+});
+
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   clearFeedback();
@@ -501,9 +1571,11 @@ document.getElementById('btn-logout').addEventListener('click', () => {
   localStorage.removeItem('gym_session_token');
   sessionToken = null;
   sessionCard.classList.add('hidden');
+  document.body.classList.remove('session-active');
   authCard.classList.remove('hidden');
   adminPanel.classList.add('hidden');
   adminPersonForm.classList.add('hidden');
+  adminAttendanceForm.reset();
   clearFeedback();
   clearAdminFeedback();
 });

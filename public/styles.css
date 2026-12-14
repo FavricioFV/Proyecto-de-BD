@@ -28,9 +28,13 @@ body {
   padding: 24px;
 }
 
+body.session-active {
+  align-items: flex-start;
+}
+
 .container {
   width: 100%;
-  max-width: 1100px;
+  max-width: 1360px;
 }
 
 #auth-card {
@@ -44,6 +48,45 @@ body {
   border-radius: 14px;
   padding: 28px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+.session-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+  width: 100%;
+}
+
+.session-layout:not(.has-admin-sidebar) {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.admin-sidebar {
+  position: sticky;
+  top: 24px;
+  padding: 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+.admin-sidebar-heading {
+  padding: 0 4px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-sidebar-heading h2 {
+  margin: 12px 0 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+
+.session-main {
+  min-width: 0;
 }
 
 .brand h1,
@@ -107,8 +150,17 @@ label {
   color: var(--muted);
 }
 
+.field-feedback {
+  display: block;
+  margin: -6px 0 0;
+  color: #fecaca;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
 input,
-select {
+select,
+textarea {
   width: 100%;
   padding: 10px 12px;
   border-radius: 8px;
@@ -119,9 +171,14 @@ select {
 }
 
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: 2px solid var(--accent);
   border-color: transparent;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 .inline-group {
@@ -240,19 +297,24 @@ select:focus {
 
 .admin-tabs {
   display: flex;
-  gap: 8px;
-  margin: 18px 0;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.admin-content,
+.admin-module {
+  min-width: 0;
 }
 
 .admin-tab {
-  padding: 9px 12px;
+  padding: 11px 12px;
   color: var(--muted);
   background: transparent;
   border: 1px solid transparent;
   border-radius: 8px;
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
 }
 
@@ -268,6 +330,107 @@ select:focus {
 
 .admin-plan-intro {
   margin-bottom: 14px;
+}
+
+.admin-section-gap {
+  margin-top: 28px;
+}
+
+.admin-report-section {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.admin-report-section summary {
+  margin-bottom: 12px;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-report-section:not([open]) summary {
+  margin-bottom: 0;
+}
+
+.role-portal {
+  margin-top: 20px;
+}
+
+.role-portal > h3 {
+  margin: 0 0 16px;
+}
+
+.portal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+
+.portal-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+}
+
+.portal-card h4 {
+  margin: 0 0 12px;
+}
+
+.portal-card-wide {
+  grid-column: 1 / -1;
+}
+
+.portal-list {
+  display: grid;
+  gap: 8px;
+}
+
+.portal-list-item {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.portal-profile {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.portal-profile > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.4fr) 1fr;
+  gap: 8px;
+}
+
+.portal-profile dt {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.portal-profile dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.portal-session-edit {
+  display: grid;
+  gap: 8px;
+  min-width: 190px;
+}
+
+.portal-session-edit select {
+  min-width: 130px;
+}
+
+.portal-session-edit textarea {
+  min-height: 56px;
+  resize: vertical;
 }
 
 .admin-checkbox {
@@ -387,6 +550,23 @@ select:focus {
   color: var(--muted);
 }
 
+.attendance-datetime {
+  display: grid;
+  gap: 2px;
+  min-width: 135px;
+}
+
+.attendance-date {
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: capitalize;
+}
+
+.attendance-time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .status-pill {
   display: inline-block;
   padding: 3px 8px;
@@ -399,6 +579,20 @@ select:focus {
 .status-pill.ACTIVO {
   border-color: rgba(34, 197, 94, 0.45);
   color: #bbf7d0;
+}
+
+.status-pill.OPEN {
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fde68a;
+}
+
+.status-pill.CLOSED {
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #bbf7d0;
+}
+
+.admin-peak-heading {
+  margin-top: 24px;
 }
 
 .admin-empty {
@@ -433,8 +627,32 @@ select:focus {
     padding: 20px;
   }
 
+  .session-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .admin-sidebar {
+    position: static;
+    padding: 14px;
+  }
+
+  .admin-sidebar-heading {
+    padding-bottom: 12px;
+  }
+
+  .admin-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    margin-top: 12px;
+  }
+
   .admin-toolbar {
     grid-template-columns: 1fr;
+  }
+
+  .admin-tab {
+    min-height: 44px;
   }
 
   .admin-actions {
