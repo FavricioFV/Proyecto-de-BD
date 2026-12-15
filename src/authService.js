@@ -165,6 +165,12 @@ function normalizeAdminSubscription(rawSubscription) {
   if (typeof rawSubscription.renovacionAutomatica !== 'boolean') {
     throw createHttpError(400, 'Indica si la renovación automática estará activada.');
   }
+  if (
+    rawSubscription.cambioInmediato !== undefined
+    && typeof rawSubscription.cambioInmediato !== 'boolean'
+  ) {
+    throw createHttpError(400, 'Indica si el cambio de plan será inmediato.');
+  }
 
   return {
     cedulaSocio,
@@ -173,7 +179,8 @@ function normalizeAdminSubscription(rawSubscription) {
     referenciaPago,
     descuento,
     impuesto,
-    renovacionAutomatica: rawSubscription.renovacionAutomatica
+    renovacionAutomatica: rawSubscription.renovacionAutomatica,
+    cambioInmediato: rawSubscription.cambioInmediato ?? false
   };
 }
 

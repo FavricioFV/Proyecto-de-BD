@@ -11,12 +11,14 @@ La base de datos está diseñada para MySQL 8.0 o posterior e incluye socios, en
 - Permite iniciar sesión con nombre de usuario, correo o cédula.
 - Almacena contraseñas mediante `scrypt` y bloquea temporalmente la cuenta tras cinco intentos fallidos.
 - Muestra módulos según el rol de la persona autenticada.
-- Ofrece al administrador módulos para consultar, registrar y editar fichas de socios y entrenadores, planes y especialidades; registrar certificaciones, horarios, cupos y asignaciones; contratar o renovar planes; registrar entradas y salidas con validación de suscripción y límite diario; y consultar analítica, auditoría y alertas.
+- Ofrece al administrador módulos para consultar, registrar y editar fichas de socios y entrenadores, planes y especialidades; registrar certificaciones, horarios, cupos y asignaciones; contratar y renovar planes, o cambiar de inmediato aplicando crédito prorrateado por días no usados; registrar entradas y salidas con validación de suscripción y límite diario; y consultar analítica, auditoría y alertas.
 - Ofrece al socio un portal de autoservicio para consultar sus datos, suscripciones, entrenador, pagos y asistencias.
 - Ofrece al entrenador un portal para consultar sus certificaciones, horarios, cupos y socios asignados con cédulas enmascaradas; permite actualizar el estado y las observaciones de sus sesiones.
 - Puede ejecutarse con datos de desarrollo en memoria o conectarse a MySQL.
 
 > En el modo en memoria, los registros operativos creados durante la ejecución se pierden al detener el servidor. La contratación registra el pago como completado y activa la suscripción en la misma operación; no implementa una cola de aprobación de pagos pendientes. Las horas pico se calculan sobre el historial de asistencias disponible.
+
+Al cambiar un plan de inmediato, se cancelan las suscripciones activas o programadas del socio y la nueva vigencia comienza ese día. El crédito se calcula proporcionalmente a los días completos no usados y a los pagos completados. Se aplica hasta dejar un total de factura positivo; cualquier excedente no genera saldo a favor ni devolución en efectivo. La renovación normal mantiene el comportamiento de iniciar después del vencimiento vigente.
 
 ## Requisitos
 
@@ -77,11 +79,23 @@ Inicia sesión con el usuario `admin` y la contraseña configurada. La cuenta se
    export DB_USER=root
    export DB_PASSWORD='tu_contraseña_de_mysql'
    export DB_NAME=Gimnasio
+   # Si MySQL requiere TLS, configura la CA de confianza:
+   export DB_SSL_CA=/ruta/a/ca.pem
+   # Solo si el certificado usa un nombre distinto a DB_HOST:
+   export DB_SSL_SERVER_NAME=nombre-del-certificado
    export ADMIN_DEFAULT_PASSWORD='elige-una-clave-segura'
    npm start
    ```
 
    Si el administrador de cédula `15111222` no tiene credenciales, se crea la cuenta `admin` con la contraseña configurada. MySQL conserva las credenciales entre reinicios. La configuración de conexión se define en `src/mysqlAuthStore.js`. El puerto web se puede cambiar con la variable `PORT` (por defecto, `3000`).
+
+Si la base `Gimnasio` ya existe, aplica solo la migración de cambio inmediato antes de iniciar la versión nueva, sin volver a importar el esquema:
+
+```bash
+mysql -u root -p < migrations/2026-12-13-cambio-inmediato-suscripcion.sql
+```
+
+La migración reemplaza únicamente el procedimiento `sp_cambiar_plan_socio`; no borra tablas ni registros.
 
 ## Registro y datos de prueba
 
@@ -130,6 +144,8 @@ npm test
 | `DB_USER` | Usuario MySQL | `root` |
 | `DB_PASSWORD` | Contraseña MySQL | Vacía |
 | `DB_NAME` | Base de datos | `Gimnasio` |
+| `DB_SSL_CA` | Ruta al certificado CA de confianza para conexiones TLS MySQL | Sin TLS explícito |
+| `DB_SSL_SERVER_NAME` | Nombre esperado del certificado TLS cuando difiere de `DB_HOST` | `DB_HOST` |
 | `ADMIN_DEFAULT_PASSWORD` | Contraseña inicial para crear la cuenta `admin`; si ya existe una cuenta para la cédula inicial, no se modifica | No configurada |
 | `PORT` | Puerto del servidor web | `3000` |
 | `SESSION_SECRET` | Secreto para firmar tokens de sesión | Secreto de desarrollo |

@@ -442,6 +442,112 @@ describe('Gestión administrativa de fichas', () => {
   });
 });
 
+describe('Cambios inmediatos de suscripción', () => {
+  it('prorratea el crédito, cancela suscripciones anteriores y limita el descuento al total positivo', async () => {
+    const store = new MemoryAuthStore();
+    const auth = new AuthService(store);
+    await auth.register({
+      cedula: '15111222',
+      nombreUsuario: 'valeria.admin',
+      correo: 'valeria.castillo@gimnasio.com',
+      password: 'AdminPassword1',
+      confirmPassword: 'AdminPassword1'
+    });
+    const admin = await auth.login({
+      identificador: 'valeria.admin',
+      password: 'AdminPassword1'
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    const addDays = (date, days) => {
+      const result = new Date(`${date}T00:00:00.000Z`);
+      result.setUTCDate(result.getUTCDate() + days);
+      return result.toISOString().slice(0, 10);
+    };
+    const initial = await auth.contractAdminPlan(admin.token, {
+      cedulaSocio: '28123456',
+      idPlan: 3,
+      metodoPago: 'EFECTIVO',
+      referenciaPago: null,
+      descuento: 10,
+      impuesto: 0,
+      renovacionAutomatica: false
+    });
+    const original = store.suscripciones.find((item) => item.idSuscripcion === initial.idSuscripcion);
+    original.fechaInicio = addDays(today, -15);
+    original.fechaFin = addDays(today, 15);
+
+    const changed = await auth.contractAdminPlan(admin.token, {
+      cedulaSocio: '28123456',
+      idPlan: 2,
+      metodoPago: 'EFECTIVO',
+      referenciaPago: null,
+      descuento: 0,
+      impuesto: 0,
+      renovacionAutomatica: false,
+      cambioInmediato: true
+    });
+
+    assert.equal(changed.fechaInicio, today);
+    assert.equal(changed.creditoDisponible, 20);
+    assert.equal(changed.creditoAplicado, 20);
+    assert.equal(changed.montoTotal, 10);
+    assert.equal(original.estadoSuscripcion, 'CANCELADA');
+    assert.equal(
+      store.suscripciones.find((item) => item.idSuscripcion === changed.idSuscripcion).idSuscripcionAnterior,
+      original.idSuscripcion
+    );
+
+    const cappedChange = await auth.contractAdminPlan(admin.token, {
+      cedulaSocio: '28123456',
+      idPlan: 1,
+      metodoPago: 'EFECTIVO',
+      referenciaPago: null,
+      descuento: 0,
+      impuesto: 0,
+      renovacionAutomatica: false,
+      cambioInmediato: true
+    });
+
+    assert.equal(cappedChange.creditoDisponible, 10);
+    assert.equal(cappedChange.creditoAplicado, 4.99);
+    assert.equal(cappedChange.montoTotal, 0.01);
+    assert.match(cappedChange.mensaje, /no genera saldo ni devolución/);
+    assert.equal(
+      store.suscripciones.find((item) => item.idSuscripcion === changed.idSuscripcion).estadoSuscripcion,
+      'CANCELADA'
+    );
+  });
+
+  it('rechaza un cambio inmediato si no hay suscripción vigente o programada', async () => {
+    const auth = new AuthService(new MemoryAuthStore());
+    await auth.register({
+      cedula: '15111222',
+      nombreUsuario: 'valeria.admin',
+      correo: 'valeria.castillo@gimnasio.com',
+      password: 'AdminPassword1',
+      confirmPassword: 'AdminPassword1'
+    });
+    const admin = await auth.login({
+      identificador: 'valeria.admin',
+      password: 'AdminPassword1'
+    });
+
+    await assert.rejects(
+      () => auth.contractAdminPlan(admin.token, {
+        cedulaSocio: '28123456',
+        idPlan: 2,
+        metodoPago: 'EFECTIVO',
+        referenciaPago: null,
+        descuento: 0,
+        impuesto: 0,
+        renovacionAutomatica: false,
+        cambioInmediato: true
+      }),
+      (error) => error.statusCode === 409 && /no tiene una suscripción activa o programada/.test(error.message)
+    );
+  });
+});
+
 describe('Módulos ANSI y portales por rol', () => {
   it('gestiona especialidades, horarios y sesiones con acceso aislado para socios y entrenadores', async () => {
     const auth = new AuthService(new MemoryAuthStore());
@@ -574,6 +680,13 @@ describe('Módulos ANSI y portales por rol', () => {
       assert.equal(assignment.status, 201);
       const { idAsignacion } = await assignment.json();
 
+      const duplicateActiveAssignment = await request('/api/admin/asignaciones', adminToken, 'POST', {
+        cedulaSocio: '28123456',
+        idHorario: 1,
+        observaciones: 'Intento duplicado mientras la sesión sigue activa.'
+      });
+      assert.equal(duplicateActiveAssignment.status, 409);
+
       const trainerResponse = await request('/api/portal/entrenador', tokens['carlos.trainer']);
       assert.equal(trainerResponse.status, 200);
       const trainerPortal = await trainerResponse.json();
@@ -589,12 +702,22 @@ describe('Módulos ANSI y portales por rol', () => {
       );
       assert.equal(updateSession.status, 200);
 
+      const reassignment = await request('/api/admin/asignaciones', adminToken, 'POST', {
+        cedulaSocio: '28123456',
+        idHorario: 1,
+        observaciones: 'Nueva actividad después de completar la anterior.'
+      });
+      assert.equal(reassignment.status, 201);
+
       const memberPortal = await request('/api/portal/socio', tokens['andrea.gomez']);
       assert.equal(memberPortal.status, 200);
       const memberData = await memberPortal.json();
       assert.equal(memberData.perfil.cedula, 28123456);
       assert.equal(memberData.suscripciones.length, 1);
-      assert.equal(memberData.entrenadores[0].estadoAsignacion, 'COMPLETADA');
+      assert.deepEqual(
+        memberData.entrenadores.map((item) => item.estadoAsignacion),
+        ['COMPLETADA', 'ACTIVA']
+      );
 
       const forbiddenTrainerView = await request('/api/portal/entrenador', tokens['andrea.gomez']);
       assert.equal(forbiddenTrainerView.status, 403);

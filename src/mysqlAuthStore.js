@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 /**
  * Adaptador MySQL que ejecuta directamente los procedimientos almacenados
  * definidos en Proyecto_BD.sql usando mysql2/promise.
@@ -58,12 +60,19 @@ export class MysqlAuthStore {
 
   static async createFromEnv(env = process.env) {
     const mysql = await import('mysql2/promise');
+    const ssl = env.DB_SSL_CA
+      ? {
+          ca: readFileSync(env.DB_SSL_CA),
+          ...(env.DB_SSL_SERVER_NAME ? { servername: env.DB_SSL_SERVER_NAME } : {})
+        }
+      : undefined;
     const pool = mysql.createPool({
       host: env.DB_HOST || '127.0.0.1',
       port: Number(env.DB_PORT || 3306),
       user: env.DB_USER || 'root',
       password: env.DB_PASSWORD || '',
       database: env.DB_NAME || 'Gimnasio',
+      ...(ssl ? { ssl } : {}),
       waitForConnections: true,
       connectionLimit: 10
     });
@@ -557,7 +566,12 @@ export class MysqlAuthStore {
       const [rows] = await conn.query('SELECT @idAsignacion AS idAsignacion');
       return { idAsignacion: rows[0].idAsignacion, mensaje: 'Socio asignado al horario correctamente.' };
     } catch (err) {
-      if (err.sqlState === '45000' || err.code === 'ER_DUP_ENTRY') {
+      if (err.code === 'ER_DUP_ENTRY') {
+        const conflict = new Error('El socio ya tiene una asignación activa en este horario para hoy.');
+        conflict.statusCode = 409;
+        throw conflict;
+      }
+      if (err.sqlState === '45000') {
         const conflict = new Error(err.message);
         conflict.statusCode = 409;
         throw conflict;
@@ -767,6 +781,7 @@ export class MysqlAuthStore {
         pg.tipoPago,
         pg.estadoPago,
         pg.montoTotal,
+        COALESCE(pagos.montoPagadoCompletado, 0.00) AS montoPagadoCompletado,
         pg.referenciaPago
       FROM Suscripciones s
       INNER JOIN Socio so ON so.cedulaSocio = s.cedulaSocio
@@ -777,33 +792,61 @@ export class MysqlAuthStore {
           FROM Pagos pago
           WHERE pago.idSuscripcion = s.idSuscripcion
         )
+      LEFT JOIN (
+        SELECT idSuscripcion, SUM(montoTotal) AS montoPagadoCompletado
+        FROM Pagos
+        WHERE estadoPago = 'COMPLETADO'
+        GROUP BY idSuscripcion
+      ) pagos ON pagos.idSuscripcion = s.idSuscripcion
       ORDER BY s.fechaCreacion DESC, s.idSuscripcion DESC
     `);
     return rows.map((row) => ({
       ...row,
       renovacionAutomatica: Boolean(row.renovacionAutomatica),
-      montoTotal: row.montoTotal === null ? null : Number(row.montoTotal)
+      montoTotal: row.montoTotal === null ? null : Number(row.montoTotal),
+      montoPagadoCompletado: Number(row.montoPagadoCompletado)
     }));
   }
 
   async contractAdminPlan(subscription) {
     const conn = await this.pool.getConnection();
     try {
-      await conn.query(
-        'CALL sp_contratar_o_renovar_suscripcion(?, ?, ?, ?, ?, ?, ?, @idSuscripcion, @numeroFactura)',
-        [
-          subscription.cedulaSocio,
-          subscription.idPlan,
-          subscription.metodoPago,
-          subscription.referenciaPago,
-          subscription.descuento,
-          subscription.impuesto,
-          subscription.renovacionAutomatica
-        ]
-      );
-      const [rows] = await conn.query(
-        'SELECT @idSuscripcion AS idSuscripcion, @numeroFactura AS numeroFactura'
-      );
+      if (subscription.cambioInmediato) {
+        await conn.query(
+          'CALL sp_cambiar_plan_socio(?, ?, ?, ?, ?, ?, ?, @idSuscripcion, @numeroFactura, @creditoAplicado, @creditoDisponible)',
+          [
+            subscription.cedulaSocio,
+            subscription.idPlan,
+            subscription.metodoPago,
+            subscription.referenciaPago,
+            subscription.descuento,
+            subscription.impuesto,
+            subscription.renovacionAutomatica
+          ]
+        );
+      } else {
+        await conn.query(
+          'CALL sp_contratar_o_renovar_suscripcion(?, ?, ?, ?, ?, ?, ?, @idSuscripcion, @numeroFactura)',
+          [
+            subscription.cedulaSocio,
+            subscription.idPlan,
+            subscription.metodoPago,
+            subscription.referenciaPago,
+            subscription.descuento,
+            subscription.impuesto,
+            subscription.renovacionAutomatica
+          ]
+        );
+      }
+      const [rows] = subscription.cambioInmediato
+        ? await conn.query(
+          'SELECT @idSuscripcion AS idSuscripcion, @numeroFactura AS numeroFactura, @creditoAplicado AS creditoAplicado, @creditoDisponible AS creditoDisponible'
+        )
+        : await conn.query(
+          'SELECT @idSuscripcion AS idSuscripcion, @numeroFactura AS numeroFactura'
+        );
+      const creditoAplicado = subscription.cambioInmediato ? Number(rows[0].creditoAplicado) : undefined;
+      const creditoDisponible = subscription.cambioInmediato ? Number(rows[0].creditoDisponible) : undefined;
       const [details] = await conn.execute(
         `SELECT
           s.idSuscripcion,
@@ -823,9 +866,17 @@ export class MysqlAuthStore {
         ...details[0],
         numeroFactura: rows[0].numeroFactura,
         montoTotal: Number(details[0].montoTotal),
-        mensaje: `Suscripción ${rows[0].idSuscripcion} creada y activada. Factura ${rows[0].numeroFactura}.`
+        ...(subscription.cambioInmediato ? { creditoAplicado, creditoDisponible } : {}),
+        mensaje: subscription.cambioInmediato
+          ? `Cambio de plan completado. Factura ${rows[0].numeroFactura}. Crédito aplicado: ${creditoAplicado.toFixed(2)}.${creditoDisponible > creditoAplicado ? ` El crédito restante de ${(creditoDisponible - creditoAplicado).toFixed(2)} no genera saldo ni devolución.` : ''}`
+          : `Suscripción ${rows[0].idSuscripcion} creada y activada. Factura ${rows[0].numeroFactura}.`
       };
     } catch (err) {
+      if (err.sqlState === '45000' && err.message.includes('El total de la factura debe ser mayor que cero.')) {
+        const invalidPayment = new Error('El total de la factura debe ser mayor que cero.');
+        invalidPayment.statusCode = 400;
+        throw invalidPayment;
+      }
       if (err.sqlState === '45000' || err.code === 'ER_DUP_ENTRY') {
         const conflict = new Error(err.message);
         conflict.statusCode = 409;

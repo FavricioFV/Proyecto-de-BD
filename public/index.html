@@ -281,7 +281,7 @@
 
           <div class="admin-plan-intro admin-section-gap">
             <h4>Contratar un plan para un socio</h4>
-            <p class="subtitle">Al registrar el pago como completado, la suscripción se activa y se genera una factura. La opción de renovación automática solo guarda la preferencia; todavía no procesa cobros automáticos.</p>
+            <p class="subtitle">Al registrar el pago como completado, la suscripción se activa y se genera una factura. Si ya hay una suscripción, puedes renovarla al vencimiento o cambiar de inmediato con crédito por días no usados. La renovación automática solo guarda la preferencia; todavía no procesa cobros automáticos.</p>
           </div>
           <form id="admin-subscription-form" class="admin-person-form admin-plan-form">
             <div class="admin-fields-grid">
@@ -315,6 +315,16 @@
                 Impuesto
                 <input id="subscription-tax" type="number" min="0" step="0.01" value="0" required />
               </label>
+            </div>
+            <div id="subscription-change-panel" class="admin-contact-fields hidden">
+              <label>
+                Suscripción vigente o programada
+                <select id="subscription-change-mode">
+                  <option value="RENOVAR">Renovar al vencimiento programado</option>
+                  <option value="CAMBIAR_INMEDIATO">Cambiar desde hoy y aplicar crédito prorrateado</option>
+                </select>
+              </label>
+              <p id="subscription-change-preview" class="subtitle"></p>
             </div>
             <label class="admin-checkbox">
               <input id="subscription-auto-renew" type="checkbox" />

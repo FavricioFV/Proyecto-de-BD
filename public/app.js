@@ -16,6 +16,11 @@ const adminPeakHoursList = document.getElementById('admin-peak-hours-list');
 const adminEmptyPeakHours = document.getElementById('admin-empty-peak-hours');
 const adminPersonForm = document.getElementById('admin-person-form');
 const adminSubscriptionForm = document.getElementById('admin-subscription-form');
+const subscriptionMemberSelect = document.getElementById('subscription-member');
+const subscriptionPlanSelect = document.getElementById('subscription-plan');
+const subscriptionChangePanel = document.getElementById('subscription-change-panel');
+const subscriptionChangeMode = document.getElementById('subscription-change-mode');
+const subscriptionChangePreview = document.getElementById('subscription-change-preview');
 const adminAttendanceForm = document.getElementById('admin-attendance-form');
 const adminStateSelect = document.getElementById('admin-estado');
 
@@ -425,6 +430,63 @@ function renderAdminPlanSelections() {
       plan.idPlan
     ));
   }
+  updateAdminSubscriptionChangePreview();
+}
+
+function getSubscriptionChangeEstimate() {
+  const memberCedula = subscriptionMemberSelect.value;
+  const today = new Date().toISOString().slice(0, 10);
+  const dateOrdinal = (date) => {
+    const match = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return match ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86400000 : null;
+  };
+  const todayOrdinal = dateOrdinal(today);
+  const activeSubscriptions = adminSubscriptions.filter((item) =>
+    String(item.cedulaSocio) === memberCedula
+    && item.estadoSuscripcion === 'ACTIVA'
+    && dateOrdinal(item.fechaFin) >= todayOrdinal
+  );
+  const creditoDisponible = Number(activeSubscriptions.reduce((total, item) => {
+    const inicio = dateOrdinal(item.fechaInicio);
+    const fin = dateOrdinal(item.fechaFin);
+    if (inicio === null || fin === null || fin <= inicio) return total;
+    const diasPeriodo = fin - inicio;
+    const diasRestantes = Math.max(0, fin - Math.max(inicio, todayOrdinal));
+    const montoPagado = Number(item.montoPagadoCompletado ?? item.montoTotal) || 0;
+    return total + Math.round((montoPagado * diasRestantes / diasPeriodo + Number.EPSILON) * 100) / 100;
+  }, 0).toFixed(2));
+  const selectedPlan = adminPlans.find((item) => String(item.idPlan) === subscriptionPlanSelect.value);
+  const descuento = Number(document.getElementById('subscription-discount').value) || 0;
+  const impuesto = Number(document.getElementById('subscription-tax').value) || 0;
+  const creditoMaximo = selectedPlan
+    ? Math.max(0, Number((Number(selectedPlan.precio) + impuesto - descuento - 0.01).toFixed(2)))
+    : creditoDisponible;
+  const creditoAplicado = Number(Math.min(creditoDisponible, creditoMaximo).toFixed(2));
+
+  return { activeSubscriptions, creditoDisponible, creditoAplicado };
+}
+
+function updateAdminSubscriptionChangePreview() {
+  const { activeSubscriptions, creditoDisponible, creditoAplicado } = getSubscriptionChangeEstimate();
+  const hasMember = Boolean(subscriptionMemberSelect.value);
+  subscriptionChangePanel.classList.toggle('hidden', !hasMember || activeSubscriptions.length === 0);
+  if (!hasMember || activeSubscriptions.length === 0) {
+    subscriptionChangePreview.textContent = '';
+    subscriptionChangeMode.value = 'RENOVAR';
+    return;
+  }
+
+  const vencimientos = activeSubscriptions
+    .map((item) => formatDisplayDate(item.fechaFin))
+    .join(', ');
+  const sobrante = creditoDisponible - creditoAplicado;
+  subscriptionChangePreview.textContent =
+    `Vigencia(s) actual(es) o programada(s) hasta: ${vencimientos}. `
+    + `Crédito estimado por días no usados: ${creditoDisponible.toFixed(2)}. `
+    + (subscriptionPlanSelect.value
+      ? `Se aplicarán ${creditoAplicado.toFixed(2)} a esta factura.`
+      : 'Selecciona el nuevo plan para calcular cuánto crédito se aplicará.')
+    + (sobrante > 0 ? ` El excedente de ${sobrante.toFixed(2)} no genera saldo ni devolución.` : '');
   assignmentScheduleSelect.replaceChildren(new Option('Selecciona un horario con cupo', ''));
   for (const schedule of availableSchedules) {
     assignmentScheduleSelect.add(new Option(
@@ -859,6 +921,15 @@ async function loadAdminSubscriptionData() {
   renderAdminPlanSelections();
   renderAdminSubscriptions();
 }
+
+subscriptionMemberSelect.addEventListener('change', () => {
+  subscriptionChangeMode.value = 'RENOVAR';
+  updateAdminSubscriptionChangePreview();
+});
+subscriptionPlanSelect.addEventListener('change', updateAdminSubscriptionChangePreview);
+subscriptionChangeMode.addEventListener('change', updateAdminSubscriptionChangePreview);
+document.getElementById('subscription-discount').addEventListener('input', updateAdminSubscriptionChangePreview);
+document.getElementById('subscription-tax').addEventListener('input', updateAdminSubscriptionChangePreview);
 
 async function loadAdminAttendanceData() {
   const [attendance, peakHours] = await Promise.all([
@@ -1478,6 +1549,18 @@ document.querySelectorAll('.admin-tab').forEach((button) => {
 adminSubscriptionForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   clearAdminFeedback();
+  const cambioInmediato = subscriptionChangeMode.value === 'CAMBIAR_INMEDIATO';
+  const estimate = getSubscriptionChangeEstimate();
+  if (
+    cambioInmediato
+    && !window.confirm(
+      `Se cancelarán las suscripciones activas o programadas y el nuevo plan comenzará hoy. `
+      + `Crédito aplicado estimado: ${estimate.creditoAplicado.toFixed(2)}. `
+      + 'El excedente no genera saldo ni devolución. ¿Deseas continuar?'
+    )
+  ) {
+    return;
+  }
   const saveButton = document.getElementById('admin-create-subscription');
   saveButton.disabled = true;
 
@@ -1488,7 +1571,8 @@ adminSubscriptionForm.addEventListener('submit', async (event) => {
     referenciaPago: document.getElementById('subscription-reference').value,
     descuento: Number(document.getElementById('subscription-discount').value),
     impuesto: Number(document.getElementById('subscription-tax').value),
-    renovacionAutomatica: document.getElementById('subscription-auto-renew').checked
+    renovacionAutomatica: document.getElementById('subscription-auto-renew').checked,
+    cambioInmediato
   };
 
   try {

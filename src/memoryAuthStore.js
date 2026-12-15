@@ -531,6 +531,7 @@ export class MemoryAuthStore {
       item.cedulaSocio === assignment.cedulaSocio
       && item.idHorario === assignment.idHorario
       && item.fechaAsignacion === today
+      && item.estadoAsignacion === 'ACTIVA'
     )) {
       const conflict = new Error('El socio ya tiene una asignación en este horario para hoy.');
       conflict.statusCode = 409;
@@ -776,6 +777,13 @@ export class MemoryAuthStore {
         const plan = this.planes.find((item) => item.idPlan === subscription.idPlan);
         return {
           ...subscription,
+          montoPagadoCompletado: Number(this.pagos
+            .filter((payment) =>
+              payment.idSuscripcion === subscription.idSuscripcion
+              && payment.estadoPago === 'COMPLETADO'
+            )
+            .reduce((total, payment) => total + payment.montoTotal, 0)
+            .toFixed(2)),
           nombreSocio: member?.nombreCompleto || 'Socio no disponible',
           nombrePlan: plan?.nombrePlan || 'Plan no disponible'
         };
@@ -817,6 +825,119 @@ export class MemoryAuthStore {
     }
 
     const hoy = new Date().toISOString().slice(0, 10);
+    if (subscription.cambioInmediato) {
+      const suscripcionesVigentes = this.suscripciones.filter((item) =>
+        item.cedulaSocio === subscription.cedulaSocio
+        && item.estadoSuscripcion === 'ACTIVA'
+        && item.fechaFin >= hoy
+      );
+      if (suscripcionesVigentes.length === 0) {
+        const err = new Error('El socio no tiene una suscripción activa o programada para cambiar.');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const suscripcionAnterior = suscripcionesVigentes
+        .slice()
+        .sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio))[0];
+      const diasEntre = (inicio, fin) => Math.max(
+        0,
+        Math.round((Date.parse(`${fin}T00:00:00Z`) - Date.parse(`${inicio}T00:00:00Z`)) / 86400000)
+      );
+      const creditoDisponible = Number(suscripcionesVigentes.reduce((total, item) => {
+        const periodoDias = diasEntre(item.fechaInicio, item.fechaFin);
+        if (periodoDias === 0) return total;
+
+        const inicioRestante = item.fechaInicio > hoy ? item.fechaInicio : hoy;
+        const diasRestantes = diasEntre(inicioRestante, item.fechaFin);
+        const pagosCompletados = this.pagos
+          .filter((pago) => pago.idSuscripcion === item.idSuscripcion && pago.estadoPago === 'COMPLETADO')
+          .reduce((sum, pago) => sum + pago.montoTotal, 0);
+        return total + Number((pagosCompletados * diasRestantes / periodoDias).toFixed(2));
+      }, 0).toFixed(2));
+      const maximoCredito = Math.max(
+        0,
+        Number((plan.precio + subscription.impuesto - subscription.descuento - 0.01).toFixed(2))
+      );
+      const creditoAplicado = Number(Math.min(creditoDisponible, maximoCredito).toFixed(2));
+      const descuentoTotal = Number((subscription.descuento + creditoAplicado).toFixed(2));
+      const montoTotal = Number((plan.precio - descuentoTotal + subscription.impuesto).toFixed(2));
+      const activasAnteriores = this.suscripciones.filter((item) =>
+        item.cedulaSocio === subscription.cedulaSocio && item.estadoSuscripcion === 'ACTIVA'
+      );
+      for (const anterior of activasAnteriores) {
+        const previous = { ...anterior };
+        anterior.estadoSuscripcion = 'CANCELADA';
+        this.recordAudit('Suscripciones', 'UPDATE', anterior.idSuscripcion, previous, anterior);
+        this.recordAlert(
+          'CAMBIO_CRITICO',
+          'ALTA',
+          subscription.cedulaSocio,
+          `Suscripción #${anterior.idSuscripcion} fue CANCELADA por un cambio inmediato de plan.`
+        );
+      }
+
+      const idSuscripcion = this.nextSuscripcionId++;
+      const fechaFin = addDays(hoy, plan.duracionDias);
+      const numeroFactura = `FAC-${hoy.replaceAll('-', '')}-${String(idSuscripcion).padStart(6, '0')}`;
+      const record = {
+        idSuscripcion,
+        cedulaSocio: subscription.cedulaSocio,
+        idPlan: plan.idPlan,
+        idSuscripcionAnterior: suscripcionAnterior.idSuscripcion,
+        nombreSocio: member.nombreCompleto,
+        nombrePlan: plan.nombrePlan,
+        fechaInicio: hoy,
+        fechaFin,
+        estadoSuscripcion: 'ACTIVA',
+        renovacionAutomatica: subscription.renovacionAutomatica,
+        tipoPago: 'RENOVACION',
+        numeroFactura,
+        metodoPago: subscription.metodoPago,
+        referenciaPago: subscription.referenciaPago,
+        monto: plan.precio,
+        descuento: descuentoTotal,
+        impuesto: subscription.impuesto,
+        montoTotal,
+        estadoPago: 'COMPLETADO'
+      };
+      this.suscripciones.push(record);
+      this.pagos.push({
+        idPago: this.nextPaymentId++,
+        idSuscripcion,
+        idPlan: plan.idPlan,
+        cedulaSocio: subscription.cedulaSocio,
+        numeroFactura,
+        monto: plan.precio,
+        descuento: descuentoTotal,
+        impuesto: subscription.impuesto,
+        montoTotal,
+        metodoPago: subscription.metodoPago,
+        tipoPago: 'RENOVACION',
+        referenciaPago: subscription.referenciaPago,
+        estadoPago: 'COMPLETADO',
+        fechaPago: new Date().toISOString()
+      });
+      this.recordAudit('Suscripciones', 'INSERT', idSuscripcion, null, record);
+
+      const sobrante = Number((creditoDisponible - creditoAplicado).toFixed(2));
+      const mensajeSobrante = sobrante > 0
+        ? ` El crédito restante de ${sobrante.toFixed(2)} no genera saldo ni devolución.`
+        : '';
+      return {
+        idSuscripcion,
+        numeroFactura,
+        fechaInicio: hoy,
+        fechaFin,
+        estadoSuscripcion: 'ACTIVA',
+        tipoPago: 'RENOVACION',
+        montoTotal,
+        creditoAplicado,
+        creditoDisponible,
+        mensaje: `Cambio de plan completado. Factura ${numeroFactura}. Crédito aplicado: ${creditoAplicado.toFixed(2)}.${mensajeSobrante}`
+      };
+    }
+
     const previas = this.suscripciones
       .filter((item) => item.cedulaSocio === subscription.cedulaSocio && ['ACTIVA', 'VENCIDA'].includes(item.estadoSuscripcion))
       .sort((a, b) => b.fechaFin.localeCompare(a.fechaFin));
@@ -841,6 +962,7 @@ export class MemoryAuthStore {
       idSuscripcion,
       cedulaSocio: subscription.cedulaSocio,
       idPlan: plan.idPlan,
+      idSuscripcionAnterior: anterior?.idSuscripcion ?? null,
       nombreSocio: member.nombreCompleto,
       nombrePlan: plan.nombrePlan,
       fechaInicio,

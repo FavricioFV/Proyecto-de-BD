@@ -26,7 +26,7 @@ El acceso al sistema se divide estrictamente en **3 roles**:
 - **Alcance:** Visión global e integral del negocio.
 - **Funcionalidad implementada actualmente:**
   - Consultar, registrar y editar fichas de socios y entrenadores, incluidos datos personales, estado y contacto de emergencia.
-  - Contratar o renovar planes para socios activos, registrar pagos y consultar suscripciones y facturas. El procedimiento actual completa el pago y activa la suscripción en la misma operación.
+  - Contratar o renovar planes para socios activos, o cambiar de inmediato cancelando sus suscripciones activas/programadas y aplicando crédito prorrateado por días no usados; registrar pagos y consultar suscripciones y facturas. Los procedimientos completan el pago y activan la suscripción en la misma operación. El excedente de crédito no genera saldo a favor ni devolución en efectivo.
   - Registrar entradas y salidas de socios con validación de suscripción vigente y límite diario del plan; consultar las visitas recientes y las horas pico recurrentes de `vw_horas_pico_asistencia`.
   - Administrar el catálogo de planes, especialidades y certificaciones de entrenadores.
   - Crear y actualizar horarios, cupos y asignaciones; las reglas de negocio validan la disponibilidad, las certificaciones y la suscripción del socio.
