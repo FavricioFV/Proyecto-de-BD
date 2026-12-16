@@ -714,9 +714,88 @@ describe('Módulos ANSI y portales por rol', () => {
       const memberData = await memberPortal.json();
       assert.equal(memberData.perfil.cedula, 28123456);
       assert.equal(memberData.suscripciones.length, 1);
+      const subscriptionId = memberData.suscripciones[0].idSuscripcion;
       assert.deepEqual(
         memberData.entrenadores.map((item) => item.estadoAsignacion),
         ['COMPLETADA', 'ACTIVA']
+      );
+
+      await assert.rejects(
+        () => auth.store.cancelMemberSubscription(99999999, subscriptionId),
+        (error) => error.statusCode === 404
+      );
+      assert.equal(
+        auth.store.suscripciones.find((item) => item.idSuscripcion === subscriptionId).estadoSuscripcion,
+        'ACTIVA'
+      );
+
+      const forbiddenCancellation = await request(
+        `/api/portal/socio/suscripciones/${subscriptionId}`,
+        tokens['carlos.trainer'],
+        'DELETE'
+      );
+      assert.equal(forbiddenCancellation.status, 403);
+
+      const cancelSubscription = await request(
+        `/api/portal/socio/suscripciones/${subscriptionId}`,
+        tokens['andrea.gomez'],
+        'DELETE'
+      );
+      assert.equal(cancelSubscription.status, 200);
+      assert.equal(
+        auth.store.suscripciones.find((item) => item.idSuscripcion === subscriptionId).estadoSuscripcion,
+        'CANCELADA'
+      );
+
+      const memberAfterCancellation = await request('/api/portal/socio', tokens['andrea.gomez']);
+      const memberAfterCancellationData = await memberAfterCancellation.json();
+      assert.deepEqual(memberAfterCancellationData.suscripciones, []);
+      assert.equal(memberAfterCancellationData.pagos.length, 1);
+
+      const adminSubscriptionsAfterCancellation = await request('/api/admin/suscripciones', adminToken);
+      const adminSubscriptions = await adminSubscriptionsAfterCancellation.json();
+      assert.equal(adminSubscriptions.some((item) => item.idSuscripcion === subscriptionId), false);
+
+      const repeatedCancellation = await request(
+        `/api/portal/socio/suscripciones/${subscriptionId}`,
+        tokens['andrea.gomez'],
+        'DELETE'
+      );
+      assert.equal(repeatedCancellation.status, 409);
+
+      const secondContract = await request('/api/admin/suscripciones', adminToken, 'POST', {
+        cedulaSocio: '28123456',
+        idPlan: 3,
+        metodoPago: 'EFECTIVO',
+        descuento: 0,
+        impuesto: 0,
+        renovacionAutomatica: false
+      });
+      assert.equal(secondContract.status, 201);
+      const adminCancelledSubscriptionId = (await secondContract.json()).idSuscripcion;
+      const forbiddenAdminCancellation = await request(
+        `/api/admin/suscripciones/${adminCancelledSubscriptionId}`,
+        tokens['andrea.gomez'],
+        'DELETE'
+      );
+      assert.equal(forbiddenAdminCancellation.status, 403);
+
+      const adminCancellation = await request(
+        `/api/admin/suscripciones/${adminCancelledSubscriptionId}`,
+        adminToken,
+        'DELETE'
+      );
+      assert.equal(adminCancellation.status, 200);
+      assert.equal(
+        auth.store.suscripciones.find((item) => item.idSuscripcion === adminCancelledSubscriptionId)
+          .estadoSuscripcion,
+        'CANCELADA'
+      );
+      const adminSubscriptionList = await request('/api/admin/suscripciones', adminToken);
+      assert.equal(
+        (await adminSubscriptionList.json())
+          .some((item) => item.idSuscripcion === adminCancelledSubscriptionId),
+        false
       );
 
       const forbiddenTrainerView = await request('/api/portal/entrenador', tokens['andrea.gomez']);

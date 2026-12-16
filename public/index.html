@@ -344,6 +344,7 @@
                   <th scope="col">Factura</th>
                   <th scope="col">Método de pago</th>
                   <th scope="col">Total</th>
+                  <th scope="col">Acciones</th>
                 </tr>
               </thead>
               <tbody id="admin-subscriptions-list"></tbody>
@@ -539,6 +540,7 @@
               <thead><tr><th>Socio</th><th>Entrenador</th><th>Especialidad</th><th>Horario</th><th>Asignada</th><th>Estado</th><th>Observaciones</th><th>Acciones</th></tr></thead>
               <tbody id="admin-assignments-list"></tbody>
             </table>
+            <p id="admin-empty-assignments" class="admin-empty hidden">No hay asignaciones registradas.</p>
           </div>
         </div>
 
@@ -613,7 +615,7 @@
           <div id="member-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
           <div class="portal-grid">
             <section class="portal-card"><h4>Mi perfil</h4><div id="member-profile"></div></section>
-            <section class="portal-card"><h4>Mis suscripciones</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Plan</th><th>Vigencia</th><th>Estado</th><th>Días restantes</th></tr></thead><tbody id="member-subscriptions"></tbody></table><p id="member-empty-subscriptions" class="admin-empty hidden">No hay suscripciones registradas.</p></div></section>
+            <section class="portal-card"><h4>Mis suscripciones</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Plan</th><th>Vigencia</th><th>Estado</th><th>Días restantes</th><th>Acciones</th></tr></thead><tbody id="member-subscriptions"></tbody></table><p id="member-empty-subscriptions" class="admin-empty hidden">No hay suscripciones registradas.</p></div></section>
             <section class="portal-card"><h4>Mi entrenador</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Entrenador</th><th>Especialidad</th><th>Horario</th><th>Estado</th></tr></thead><tbody id="member-trainers"></tbody></table><p id="member-empty-trainers" class="admin-empty hidden">No hay entrenador asignado.</p></div></section>
             <section class="portal-card"><h4>Historial de pagos</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Factura</th><th>Plan</th><th>Fecha</th><th>Total</th><th>Estado</th></tr></thead><tbody id="member-payments"></tbody></table><p id="member-empty-payments" class="admin-empty hidden">No hay pagos registrados.</p></div></section>
             <section class="portal-card"><h4>Mis asistencias</h4><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Entrada</th><th>Salida</th><th>Estancia</th><th>Método</th></tr></thead><tbody id="member-attendance"></tbody></table><p id="member-empty-attendance" class="admin-empty hidden">No hay asistencias registradas.</p></div></section>
@@ -630,6 +632,23 @@
           </div>
           <div id="trainer-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
         </section>
+        <dialog id="member-cancellation-dialog" class="portal-dialog" aria-labelledby="member-cancellation-title">
+          <form id="member-cancellation-form">
+            <h4 id="member-cancellation-title">Opciones de cancelación</h4>
+            <p id="member-cancellation-plan" class="subtitle"></p>
+            <label for="member-cancellation-refund">Devolución</label>
+            <select id="member-cancellation-refund">
+              <option value="NONE">No solicitar devolución</option>
+              <option value="REFUND">Solicitar devolución (solo visual)</option>
+            </select>
+            <div id="cancellation-feedback" class="feedback hidden" role="alert" aria-live="polite"></div>
+            <p class="subtitle">Al confirmar, la suscripción se cancelará y desaparecerá de las listas del socio y del administrador. La opción de devolución es solo visual: no procesa pagos. El historial de pagos se conserva.</p>
+            <div class="admin-actions">
+              <button type="button" id="member-cancellation-close" class="btn secondary">Volver</button>
+              <button type="submit" class="btn primary">Confirmar cancelación</button>
+            </div>
+          </form>
+        </dialog>
       </div>
     </section>
   </main>

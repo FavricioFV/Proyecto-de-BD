@@ -704,7 +704,7 @@ export class MemoryAuthStore {
     if (!member) return { perfil: null, suscripciones: [], entrenadores: [], pagos: [], asistencias: [] };
     const profile = this.toAdminPerson(member, 'SOCIO');
     const subscriptions = this.suscripciones
-      .filter((item) => item.cedulaSocio === cedulaSocio)
+      .filter((item) => item.cedulaSocio === cedulaSocio && item.estadoSuscripcion !== 'CANCELADA')
       .map((item) => ({
         ...item,
         nombrePlan: this.planes.find((plan) => plan.idPlan === item.idPlan)?.nombrePlan || 'Plan no disponible'
@@ -732,6 +732,37 @@ export class MemoryAuthStore {
       pagos: this.pagos.filter((payment) => payment.cedulaSocio === cedulaSocio).slice().reverse(),
       asistencias: this.asistencias.filter((attendance) => attendance.cedulaSocio === cedulaSocio).slice().reverse()
     };
+  }
+
+  async cancelMemberSubscription(cedulaSocio, idSuscripcion) {
+    return this.cancelSubscription(idSuscripcion, cedulaSocio);
+  }
+
+  async cancelAdminSubscription(idSuscripcion) {
+    return this.cancelSubscription(idSuscripcion);
+  }
+
+  async cancelSubscription(idSuscripcion, cedulaSocio = null) {
+    const subscription = this.suscripciones.find((item) =>
+      item.idSuscripcion === idSuscripcion
+      && (cedulaSocio === null || item.cedulaSocio === cedulaSocio)
+    );
+    if (!subscription) {
+      const notFound = new Error('No se encontró una suscripción del socio.');
+      notFound.statusCode = 404;
+      throw notFound;
+    }
+    if (subscription.estadoSuscripcion !== 'ACTIVA') {
+      const conflict = new Error('Solo se pueden cancelar suscripciones activas.');
+      conflict.statusCode = 409;
+      throw conflict;
+    }
+
+    const previous = { ...subscription };
+    subscription.estadoSuscripcion = 'CANCELADA';
+    subscription.renovacionAutomatica = false;
+    this.recordAudit('Suscripciones', 'UPDATE', idSuscripcion, previous, subscription);
+    return { mensaje: 'Suscripción cancelada y retirada de las listas.' };
   }
 
   async getTrainerPortal(cedulaEntrenador) {
@@ -772,6 +803,7 @@ export class MemoryAuthStore {
 
   async listAdminSubscriptions() {
     return this.suscripciones
+      .filter((subscription) => subscription.estadoSuscripcion !== 'CANCELADA')
       .map((subscription) => {
         const member = this.socios.get(subscription.cedulaSocio);
         const plan = this.planes.find((item) => item.idPlan === subscription.idPlan);

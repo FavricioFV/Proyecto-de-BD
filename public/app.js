@@ -49,6 +49,7 @@ let adminAudit = [];
 let adminAlerts = [];
 let editingCedula = null;
 let adminFormRole = 'SOCIO';
+let selectedCancellationSubscription = null;
 
 function showFeedback(message, isError = false) {
   feedback.textContent = message;
@@ -282,10 +283,16 @@ function renderSession(sessionData) {
   }
 }
 
-function showRoleFeedback(id, message) {
+function showRoleFeedback(id, message, isError = true) {
   const element = document.getElementById(id);
   element.textContent = message;
-  element.className = 'feedback err';
+  element.className = `feedback ${isError ? 'err' : 'ok'}`;
+}
+
+function showCancellationFeedback(message = '') {
+  const element = document.getElementById('cancellation-feedback');
+  element.textContent = message;
+  element.className = message ? 'feedback err' : 'feedback hidden';
 }
 
 function updateAdminFormFields() {
@@ -430,6 +437,42 @@ function renderAdminPlanSelections() {
       plan.idPlan
     ));
   }
+  assignmentScheduleSelect.replaceChildren(new Option('Selecciona un horario con cupo', ''));
+  for (const schedule of availableSchedules) {
+    assignmentScheduleSelect.add(new Option(
+      `${schedule.entrenador} · ${schedule.nombreEspecialidad} · ${schedule.diaSemana} ${schedule.horaInicio}-${schedule.horaFin} · ${schedule.cuposOcupados}/${schedule.cupoMaximo}`,
+      schedule.idHorario
+    ));
+  }
+  for (const selectId of ['admin-cert-trainer', 'admin-schedule-trainer']) {
+    const select = document.getElementById(selectId);
+    select.replaceChildren(new Option('Selecciona un entrenador', ''));
+    for (const trainer of activeTrainers) {
+      select.add(new Option(`${trainer.nombre} ${trainer.apellido}`, trainer.cedula));
+    }
+    select.disabled = activeTrainers.length === 0;
+  }
+  for (const selectId of ['admin-cert-specialty', 'admin-schedule-specialty']) {
+    const select = document.getElementById(selectId);
+    select.replaceChildren(new Option('Selecciona una especialidad', ''));
+    for (const specialty of adminSpecialties) {
+      select.add(new Option(specialty.nombreEspecialidad, specialty.idEspecialidad));
+    }
+    select.disabled = adminSpecialties.length === 0;
+  }
+  memberSelect.disabled = activeMembers.length === 0;
+  attendanceMemberSelect.disabled = activeMembers.length === 0;
+  assignmentMemberSelect.disabled = activeMembers.length === 0;
+  assignmentScheduleSelect.disabled = availableSchedules.length === 0;
+  document.getElementById('admin-create-assignment').disabled =
+    activeMembers.length === 0 || availableSchedules.length === 0;
+  document.getElementById('admin-certification-form').querySelector('button[type="submit"]').disabled =
+    activeTrainers.length === 0 || adminSpecialties.length === 0;
+  document.getElementById('admin-save-schedule').disabled =
+    activeTrainers.length === 0 || adminSpecialties.length === 0;
+  planSelect.disabled = activePlans.length === 0;
+  document.getElementById('admin-create-subscription').disabled =
+    activeMembers.length === 0 || activePlans.length === 0;
   updateAdminSubscriptionChangePreview();
 }
 
@@ -487,42 +530,6 @@ function updateAdminSubscriptionChangePreview() {
       ? `Se aplicarán ${creditoAplicado.toFixed(2)} a esta factura.`
       : 'Selecciona el nuevo plan para calcular cuánto crédito se aplicará.')
     + (sobrante > 0 ? ` El excedente de ${sobrante.toFixed(2)} no genera saldo ni devolución.` : '');
-  assignmentScheduleSelect.replaceChildren(new Option('Selecciona un horario con cupo', ''));
-  for (const schedule of availableSchedules) {
-    assignmentScheduleSelect.add(new Option(
-      `${schedule.entrenador} · ${schedule.nombreEspecialidad} · ${schedule.diaSemana} ${schedule.horaInicio}-${schedule.horaFin} · ${schedule.cuposOcupados}/${schedule.cupoMaximo}`,
-      schedule.idHorario
-    ));
-  }
-  for (const selectId of ['admin-cert-trainer', 'admin-schedule-trainer']) {
-    const select = document.getElementById(selectId);
-    select.replaceChildren(new Option('Selecciona un entrenador', ''));
-    for (const trainer of activeTrainers) {
-      select.add(new Option(`${trainer.nombre} ${trainer.apellido}`, trainer.cedula));
-    }
-    select.disabled = activeTrainers.length === 0;
-  }
-  for (const selectId of ['admin-cert-specialty', 'admin-schedule-specialty']) {
-    const select = document.getElementById(selectId);
-    select.replaceChildren(new Option('Selecciona una especialidad', ''));
-    for (const specialty of adminSpecialties) {
-      select.add(new Option(specialty.nombreEspecialidad, specialty.idEspecialidad));
-    }
-    select.disabled = adminSpecialties.length === 0;
-  }
-  memberSelect.disabled = activeMembers.length === 0;
-  attendanceMemberSelect.disabled = activeMembers.length === 0;
-  assignmentMemberSelect.disabled = activeMembers.length === 0;
-  assignmentScheduleSelect.disabled = availableSchedules.length === 0;
-  document.getElementById('admin-create-assignment').disabled =
-    activeMembers.length === 0 || availableSchedules.length === 0;
-  document.getElementById('admin-certification-form').querySelector('button[type="submit"]').disabled =
-    activeTrainers.length === 0 || adminSpecialties.length === 0;
-  document.getElementById('admin-save-schedule').disabled =
-    activeTrainers.length === 0 || adminSpecialties.length === 0;
-  planSelect.disabled = activePlans.length === 0;
-  document.getElementById('admin-create-subscription').disabled =
-    activeMembers.length === 0 || activePlans.length === 0;
 }
 
 function createAttendanceDateTime(value) {
@@ -773,6 +780,7 @@ function renderAdminAssignments() {
     row.append(actions);
     return row;
   }));
+  document.getElementById('admin-empty-assignments').classList.toggle('hidden', adminAssignments.length > 0);
 }
 
 function renderAdminAnalytics() {
@@ -905,6 +913,20 @@ function renderAdminSubscriptions() {
       }
       row.append(cell);
     }
+    const actions = document.createElement('td');
+    if (subscription.estadoSuscripcion === 'ACTIVA') {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'btn secondary admin-cancel-subscription';
+      cancel.textContent = 'Cancelar suscripción';
+      cancel.dataset.id = subscription.idSuscripcion;
+      cancel.dataset.plan = subscription.nombrePlan;
+      cancel.dataset.member = subscription.nombreSocio;
+      actions.append(cancel);
+    } else {
+      actions.textContent = '—';
+    }
+    row.append(actions);
     return row;
   }));
   adminEmptySubscriptions.classList.toggle('hidden', adminSubscriptions.length > 0);
@@ -1022,6 +1044,19 @@ async function loadMemberPortal() {
       subscription.estadoSuscripcion,
       remaining
     ]);
+    const actions = document.createElement('td');
+    if (subscription.estadoSuscripcion === 'ACTIVA') {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'btn secondary member-cancel-subscription';
+      cancel.textContent = 'Cancelar suscripción';
+      cancel.dataset.id = subscription.idSuscripcion;
+      cancel.dataset.plan = subscription.nombrePlan;
+      actions.append(cancel);
+    } else {
+      actions.textContent = '—';
+    }
+    row.append(actions);
     return row;
   }));
   document.getElementById('member-empty-subscriptions').classList.toggle('hidden', subscriptions.length > 0);
@@ -1132,6 +1167,16 @@ async function loadTrainerPortal() {
     save.dataset.id = session.idAsignacion;
     save.textContent = 'Guardar';
     save.disabled = session.estadoAsignacion !== 'ACTIVA';
+    save.classList.add('hidden');
+    state.dataset.savedValue = session.estadoAsignacion;
+    notes.dataset.savedValue = session.observaciones || '';
+    const updateSaveVisibility = () => {
+      const hasChanges = state.value !== state.dataset.savedValue
+        || notes.value !== notes.dataset.savedValue;
+      save.classList.toggle('hidden', !hasChanges || state.disabled);
+    };
+    state.addEventListener('change', updateSaveVisibility);
+    notes.addEventListener('input', updateSaveVisibility);
     editor.append(state, notes, save);
     actions.append(editor);
     row.append(actions);
@@ -1502,23 +1547,136 @@ document.getElementById('admin-alerts-list').addEventListener('click', async (ev
   }
 });
 
+document.getElementById('member-subscriptions').addEventListener('click', (event) => {
+  const button = event.target.closest('.member-cancel-subscription');
+  if (!button) return;
+  selectedCancellationSubscription = {
+    id: button.dataset.id,
+    plan: button.dataset.plan,
+    source: 'member'
+  };
+  showCancellationFeedback();
+  document.getElementById('member-cancellation-plan').textContent =
+    `Plan: ${selectedCancellationSubscription.plan}`;
+  document.getElementById('member-cancellation-refund').value = 'NONE';
+  document.getElementById('member-cancellation-dialog').showModal();
+});
+
+adminSubscriptionsList.addEventListener('click', (event) => {
+  const button = event.target.closest('.admin-cancel-subscription');
+  if (!button) return;
+  selectedCancellationSubscription = {
+    id: button.dataset.id,
+    plan: button.dataset.plan,
+    member: button.dataset.member,
+    source: 'admin'
+  };
+  showCancellationFeedback();
+  document.getElementById('member-cancellation-plan').textContent =
+    `Socio: ${selectedCancellationSubscription.member} · Plan: ${selectedCancellationSubscription.plan}`;
+  document.getElementById('member-cancellation-refund').value = 'NONE';
+  document.getElementById('member-cancellation-dialog').showModal();
+});
+
+document.getElementById('member-cancellation-close').addEventListener('click', () => {
+  showCancellationFeedback();
+  document.getElementById('member-cancellation-dialog').close();
+});
+
+document.getElementById('member-cancellation-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!selectedCancellationSubscription) {
+    showCancellationFeedback('Selecciona una suscripción para cancelar.');
+    return;
+  }
+  const requestedRefund = document.getElementById('member-cancellation-refund').value === 'REFUND';
+  const submitButton = event.currentTarget.querySelector('[type="submit"]');
+  submitButton.disabled = true;
+  const selectedSubscription = selectedCancellationSubscription;
+  const cancellationPath = selectedSubscription.source === 'admin'
+    ? `/api/admin/suscripciones/${selectedSubscription.id}`
+    : `/api/portal/socio/suscripciones/${selectedSubscription.id}`;
+  let result;
+  try {
+    result = await adminRequest(cancellationPath, { method: 'DELETE' });
+  } catch (err) {
+    showCancellationFeedback(err.message);
+    submitButton.disabled = false;
+    return;
+  }
+
+  const plan = selectedSubscription.plan;
+  selectedCancellationSubscription = null;
+  document.getElementById('member-cancellation-dialog').close();
+  try {
+    if (selectedSubscription.source === 'admin') {
+      await Promise.all([loadAdminSubscriptionData(), loadAdminReports()]);
+      showAdminFeedback(
+        `${result.mensaje} ${requestedRefund
+          ? 'La opción de devolución es solo visual; no se procesó ningún pago.'
+          : 'No se solicitó devolución.'}`
+      );
+    } else {
+      await loadMemberPortal();
+      showRoleFeedback(
+        'member-feedback',
+        `${result.mensaje} ${requestedRefund
+          ? 'La opción de devolución es solo visual; no se procesó ningún pago.'
+          : 'No se solicitó devolución.'}`,
+        false
+      );
+    }
+  } catch (err) {
+    const message = `La suscripción ${plan} se canceló, pero no se pudo actualizar la lista: ${err.message}`;
+    if (selectedSubscription.source === 'admin') {
+      showAdminFeedback(message, true);
+    } else {
+      showRoleFeedback('member-feedback', message);
+    }
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
 document.getElementById('trainer-sessions').addEventListener('click', async (event) => {
   const button = event.target.closest('.trainer-save-session');
   if (!button) return;
   button.disabled = true;
   const row = button.closest('tr');
+  const state = row.querySelector('.trainer-session-state');
+  const notes = row.querySelector('.trainer-session-notes');
+  let result;
   try {
-    await adminRequest(`/api/portal/entrenador/sesiones/${button.dataset.id}`, {
+    result = await adminRequest(`/api/portal/entrenador/sesiones/${button.dataset.id}`, {
       method: 'PUT',
       body: JSON.stringify({
-        estadoAsignacion: row.querySelector('.trainer-session-state').value,
-        observaciones: row.querySelector('.trainer-session-notes').value
+        estadoAsignacion: state.value,
+        observaciones: notes.value
       })
     });
-    await loadTrainerPortal();
   } catch (err) {
     showRoleFeedback('trainer-feedback', err.message);
     button.disabled = false;
+    return;
+  }
+
+  row.cells[3].textContent = state.value;
+  state.dataset.savedValue = state.value;
+  notes.value = notes.value.trim();
+  notes.dataset.savedValue = notes.value;
+  row.cells[4].textContent = notes.value || '—';
+  button.classList.add('hidden');
+  button.disabled = false;
+  state.disabled = state.value !== 'ACTIVA';
+  notes.disabled = state.disabled;
+  try {
+    await loadTrainerPortal();
+    showRoleFeedback('trainer-feedback', result.mensaje, false);
+  } catch (err) {
+    showRoleFeedback(
+      'trainer-feedback',
+      `${result.mensaje} No se pudo actualizar el panel: ${err.message}`
+    );
   }
 });
 
@@ -1543,6 +1701,9 @@ document.querySelectorAll('.admin-tab').forEach((button) => {
       document.getElementById(id).classList.toggle('hidden', selectedModule !== key);
     }
     clearAdminFeedback();
+    if (selectedModule === 'asignaciones') {
+      loadAdminAssignments().catch((err) => showAdminFeedback(err.message, true));
+    }
   });
 });
 

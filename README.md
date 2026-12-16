@@ -11,9 +11,9 @@ La base de datos está diseñada para MySQL 8.0 o posterior e incluye socios, en
 - Permite iniciar sesión con nombre de usuario, correo o cédula.
 - Almacena contraseñas mediante `scrypt` y bloquea temporalmente la cuenta tras cinco intentos fallidos.
 - Muestra módulos según el rol de la persona autenticada.
-- Ofrece al administrador módulos para consultar, registrar y editar fichas de socios y entrenadores, planes y especialidades; registrar certificaciones, horarios, cupos y asignaciones; contratar y renovar planes, o cambiar de inmediato aplicando crédito prorrateado por días no usados; registrar entradas y salidas con validación de suscripción y límite diario; y consultar analítica, auditoría y alertas.
-- Ofrece al socio un portal de autoservicio para consultar sus datos, suscripciones, entrenador, pagos y asistencias.
-- Ofrece al entrenador un portal para consultar sus certificaciones, horarios, cupos y socios asignados con cédulas enmascaradas; permite actualizar el estado y las observaciones de sus sesiones.
+- Ofrece al administrador módulos para consultar, registrar y editar fichas de socios y entrenadores, planes y especialidades; registrar certificaciones, horarios, cupos y asignaciones; contratar y renovar planes, cambiar de inmediato aplicando crédito prorrateado por días no usados o cancelar suscripciones activas con una opción de devolución solo visual; registrar entradas y salidas con validación de suscripción y límite diario; y consultar analítica, auditoría y alertas.
+- Ofrece al socio un portal de autoservicio para consultar sus datos, suscripciones, entrenador, pagos y asistencias; puede cancelar una suscripción activa, que se retira de las listas del socio y del administrador conservando su factura. La opción de devolución es solo visual y no procesa pagos.
+- Ofrece al entrenador un portal para consultar sus certificaciones, horarios, cupos y socios asignados con cédulas enmascaradas; permite actualizar el estado y las observaciones de sus sesiones, y muestra el botón de guardado solo cuando hay cambios pendientes.
 - Puede ejecutarse con datos de desarrollo en memoria o conectarse a MySQL.
 
 > En el modo en memoria, los registros operativos creados durante la ejecución se pierden al detener el servidor. La contratación registra el pago como completado y activa la suscripción en la misma operación; no implementa una cola de aprobación de pagos pendientes. Las horas pico se calculan sobre el historial de asistencias disponible.

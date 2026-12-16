@@ -104,6 +104,16 @@ export function createAppServer(authService) {
         return;
       }
 
+      const memberSubscriptionMatch = url.pathname.match(/^\/api\/portal\/socio\/suscripciones\/(\d+)$/);
+      if (req.method === 'DELETE' && memberSubscriptionMatch) {
+        const result = await authService.cancelMemberSubscription(
+          getBearerToken(req),
+          memberSubscriptionMatch[1]
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/portal/entrenador') {
         const result = await authService.getTrainerPortal(getBearerToken(req));
         sendJson(res, 200, result);
@@ -267,6 +277,16 @@ export function createAppServer(authService) {
         const body = await readJsonBody(req);
         const result = await authService.contractAdminPlan(getBearerToken(req), body);
         sendJson(res, 201, result);
+        return;
+      }
+
+      const adminSubscriptionMatch = url.pathname.match(/^\/api\/admin\/suscripciones\/(\d+)$/);
+      if (req.method === 'DELETE' && adminSubscriptionMatch) {
+        const result = await authService.cancelAdminSubscription(
+          getBearerToken(req),
+          adminSubscriptionMatch[1]
+        );
+        sendJson(res, 200, result);
         return;
       }
 

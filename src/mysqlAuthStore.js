@@ -703,7 +703,10 @@ export class MysqlAuthStore {
         [cedulaSocio]
       ),
       this.pool.execute(
-        'SELECT * FROM vw_socio_mi_suscripcion WHERE cedulaSocio = ? ORDER BY fechaFin DESC',
+        `SELECT * FROM vw_socio_mi_suscripcion
+         WHERE cedulaSocio = ? AND idSuscripcion IS NOT NULL
+           AND estadoSuscripcion <> 'CANCELADA'
+         ORDER BY fechaFin DESC`,
         [cedulaSocio]
       ),
       this.pool.execute(
@@ -729,6 +732,48 @@ export class MysqlAuthStore {
       pagos: paymentRows[0],
       asistencias: attendanceRows[0]
     };
+  }
+
+  async cancelMemberSubscription(cedulaSocio, idSuscripcion) {
+    return this.cancelSubscription(idSuscripcion, cedulaSocio);
+  }
+
+  async cancelAdminSubscription(idSuscripcion) {
+    return this.cancelSubscription(idSuscripcion);
+  }
+
+  async cancelSubscription(idSuscripcion, cedulaSocio = null) {
+    return withTransaction(this.pool, async (conn) => {
+      const whereClause = cedulaSocio === null
+        ? 'idSuscripcion = ?'
+        : 'idSuscripcion = ? AND cedulaSocio = ?';
+      const parameters = cedulaSocio === null
+        ? [idSuscripcion]
+        : [idSuscripcion, cedulaSocio];
+      const [rows] = await conn.execute(
+        `SELECT estadoSuscripcion FROM Suscripciones
+         WHERE ${whereClause} FOR UPDATE`,
+        parameters
+      );
+      if (!rows.length) {
+        const notFound = new Error('No se encontró una suscripción del socio.');
+        notFound.statusCode = 404;
+        throw notFound;
+      }
+      if (rows[0].estadoSuscripcion !== 'ACTIVA') {
+        const conflict = new Error('Solo se pueden cancelar suscripciones activas.');
+        conflict.statusCode = 409;
+        throw conflict;
+      }
+
+      await conn.execute(
+        `UPDATE Suscripciones
+         SET estadoSuscripcion = 'CANCELADA', renovacionAutomatica = FALSE
+         WHERE ${whereClause}`,
+        parameters
+      );
+      return { mensaje: 'Suscripción cancelada y retirada de las listas.' };
+    });
   }
 
   async getTrainerPortal(cedulaEntrenador) {
@@ -798,6 +843,7 @@ export class MysqlAuthStore {
         WHERE estadoPago = 'COMPLETADO'
         GROUP BY idSuscripcion
       ) pagos ON pagos.idSuscripcion = s.idSuscripcion
+      WHERE s.estadoSuscripcion <> 'CANCELADA'
       ORDER BY s.fechaCreacion DESC, s.idSuscripcion DESC
     `);
     return rows.map((row) => ({

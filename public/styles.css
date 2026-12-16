@@ -386,6 +386,30 @@ input[aria-invalid="true"] {
   width: 100%;
 }
 
+.portal-dialog {
+  width: min(440px, calc(100% - 32px));
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.portal-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.75);
+}
+
+.portal-dialog form {
+  display: grid;
+  gap: 12px;
+}
+
+.portal-dialog h4,
+.portal-dialog p {
+  margin: 0;
+}
+
 .portal-list {
   display: flex;
   flex-direction: column;

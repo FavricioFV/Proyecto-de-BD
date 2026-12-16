@@ -637,6 +637,13 @@ export class AuthService {
     return this.store.contractAdminPlan(normalizeAdminSubscription(rawSubscription));
   }
 
+  async cancelAdminSubscription(token, rawId) {
+    this.requireAdministrator(token);
+    return this.store.cancelAdminSubscription(
+      parsePositiveInteger(rawId, 'El identificador de la suscripción')
+    );
+  }
+
   async listAdminAttendance(token) {
     this.requireAdministrator(token);
     return this.store.listAdminAttendance();
@@ -666,6 +673,14 @@ export class AuthService {
   async getMemberPortal(token) {
     const session = this.requireRole(token, 'SOCIO');
     return this.store.getMemberPortal(session.usuario.cedulaAsociada);
+  }
+
+  async cancelMemberSubscription(token, rawId) {
+    const session = this.requireRole(token, 'SOCIO');
+    return this.store.cancelMemberSubscription(
+      session.usuario.cedulaAsociada,
+      parsePositiveInteger(rawId, 'El identificador de la suscripción')
+    );
   }
 
   async getTrainerPortal(token) {
